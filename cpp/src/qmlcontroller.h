@@ -1,0 +1,142 @@
+#pragma once
+
+#include "chl.h"
+#include "model.h"
+
+#include <QObject>
+#include <QAbstractItemModel>
+#include <QStringList>
+#include <QVariant>
+#include <memory>
+
+class QmlController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
+    Q_PROPERTY(QString fileName READ fileName NOTIFY filePathChanged)
+    Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY modeChanged)
+    Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged)
+    Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY searchTextChanged)
+    Q_PROPERTY(int sortColumn READ sortColumn NOTIFY sortChanged)
+    Q_PROPERTY(int sortOrder READ sortOrder NOTIFY sortChanged)
+    Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
+    Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY uiScaleChanged)
+    Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
+    Q_PROPERTY(int visibleCount READ visibleCount NOTIFY countsChanged)
+    Q_PROPERTY(QString statusText READ statusText NOTIFY statusChanged)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
+    Q_PROPERTY(QAbstractItemModel* tableModel READ tableModelObj NOTIFY modelChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoChanged)
+
+public:
+    explicit QmlController(QObject* parent = nullptr);
+
+    struct DocState {
+        std::shared_ptr<ChlDocument> doc;
+        std::shared_ptr<ChlTableModel> model;
+        std::shared_ptr<UndoStack> undo;
+        std::shared_ptr<DocumentController> controller;
+        EditorMode mode = EditorMode::Channels;
+        QString category = QStringLiteral("all");
+        QString searchText;
+        int sortColumn = -1;
+        Qt::SortOrder sortOrder = Qt::AscendingOrder;
+        QVector<int> selectedRows;
+    };
+
+    DocState* current();
+    const DocState* current() const;
+
+    ChlTableModel* model() const;
+    QAbstractItemModel* tableModelObj() const { return model(); }
+
+    QString filePath() const;
+    QString fileName() const;
+    int mode() const;
+    QString category() const;
+    QString searchText() const { return m_searchText; }
+    int sortColumn() const { return m_sortColumn; }
+    int sortOrder() const { return static_cast<int>(m_sortOrder); }
+    bool dark() const { return m_dark; }
+    double uiScale() const { return m_scale; }
+    int totalCount() const;
+    int visibleCount() const;
+    QString statusText() const { return m_statusText; }
+    bool hasSelection() const { return !m_selectedRows.isEmpty(); }
+    bool canUndo() const;
+    bool canRedo() const;
+
+    Q_INVOKABLE bool openFile(const QString& path);
+    Q_INVOKABLE bool saveFile(const QString& path = QString());
+    Q_INVOKABLE void newFile();
+    Q_INVOKABLE void closeTab(int index = -1);
+    Q_INVOKABLE void setActiveTab(int index);
+    Q_INVOKABLE void setMode(int mode);
+    Q_INVOKABLE void setCategory(const QString& category);
+    Q_INVOKABLE void setSearchText(const QString& text);
+    Q_INVOKABLE void setDark(bool dark);
+    Q_INVOKABLE void setUiScale(double scale);
+    Q_INVOKABLE void sortByColumn(int column);
+    Q_INVOKABLE void selectRows(const QVariantList& rows);
+    Q_INVOKABLE void deleteSelection();
+    Q_INVOKABLE void duplicateSelection();
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+    Q_INVOKABLE void renumber();
+Q_INVOKABLE QVariantList columnLabels();
+    Q_INVOKABLE QString cellText(int row, int column);
+    Q_INVOKABLE QVariantMap rowDetails(int row);
+    Q_INVOKABLE QVariantMap objectForEdit(int row);
+    Q_INVOKABLE QVariantList tabs();
+    Q_INVOKABLE bool isRowSelected(int row);
+    Q_INVOKABLE QVariantList satellites();
+    Q_INVOKABLE QVariantList allTransponders();
+    Q_INVOKABLE void addChannel();
+    Q_INVOKABLE void addSatellite();
+    Q_INVOKABLE void addTransponder();
+    Q_INVOKABLE void addFavorite();
+    Q_INVOKABLE bool applyObjectEdit(int row, const QVariantMap& fields);
+    Q_INVOKABLE void setFlag(const QString& key, int value);
+    Q_INVOKABLE void moveSelection(int delta);
+    Q_INVOKABLE bool exportCsv(const QString& path);
+    Q_INVOKABLE QString openFileDialog();
+    Q_INVOKABLE QString saveFileDialog();
+    Q_INVOKABLE QString exportFileDialog();
+    Q_INVOKABLE QString validate();
+    Q_INVOKABLE void reload();
+    Q_INVOKABLE QVariantMap t2miSummaryMap();
+    Q_INVOKABLE QVariantList categories();
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void rebuild();
+    Q_INVOKABLE void updateStatus();
+
+signals:
+    void filePathChanged();
+    void modeChanged();
+    void categoryChanged();
+    void searchTextChanged();
+    void sortChanged();
+    void darkChanged();
+    void uiScaleChanged();
+    void countsChanged();
+    void statusChanged();
+    void selectionChanged();
+    void undoChanged();
+    void tabsChanged();
+    void modelChanged();
+    void errorOccurred(const QString& message);
+
+private:
+    void connectCurrent();
+
+    QVector<DocState> m_tabs;
+    int m_activeTab = -1;
+    bool m_dark = true;
+    double m_scale = 1.0;
+    QString m_statusText = QStringLiteral("Ready");
+    QString m_searchText;
+    int m_sortColumn = -1;
+    Qt::SortOrder m_sortOrder = Qt::AscendingOrder;
+    QVector<int> m_selectedRows;
+    QString m_category = QStringLiteral("all");
+};

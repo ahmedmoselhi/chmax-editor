@@ -1,0 +1,13 @@
+prefix=/usr
+exec_prefix=${prefix}
+bindir=${prefix}/lib/qt6/bin
+libexecdir=${prefix}/lib/qt6/libexec
+libdir=${prefix}/lib/x86_64-linux-gnu
+includedir=${prefix}/include/x86_64-linux-gnu/qt6
+
+Name: Qt6 QuickWidgets
+Description: Qt QuickWidgets module
+Version: 6.10.2
+Libs: -L${libdir} -lQt6QuickWidgets
+Cflags: -I${includedir}/QtQuickWidgets -I${includedir} -DQT_QUICKWIDGETS_LIB
+Requires: Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Widgets

@@ -1,0 +1,13 @@
+prefix=/usr
+exec_prefix=${prefix}
+bindir=${prefix}/lib/qt6/bin
+libexecdir=${prefix}/lib/qt6/libexec
+libdir=${prefix}/lib/x86_64-linux-gnu
+includedir=${prefix}/include/x86_64-linux-gnu/qt6
+
+Name: Qt6 Qml
+Description: Qt Qml module
+Version: 6.10.2
+Libs: -L${libdir} -lQt6Qml
+Cflags: -I${includedir}/QtQml -I${includedir} -DQT_QML_LIB
+Requires: Qt6Core Qt6QmlIntegration Qt6Network

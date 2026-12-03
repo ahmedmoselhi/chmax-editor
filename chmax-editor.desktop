@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CHMax Editor
+Comment=Native C++ Qt Quick channel-list editor
+Exec=/home/midoo/chmax-editor/cpp/build/chmax-editor-qml %f
+Icon=/home/midoo/chmax-editor/cpp/assets/chmax.svg
+Terminal=false
+Categories=Utility;Satellite;
+MimeType=application/x-chmax-chl;

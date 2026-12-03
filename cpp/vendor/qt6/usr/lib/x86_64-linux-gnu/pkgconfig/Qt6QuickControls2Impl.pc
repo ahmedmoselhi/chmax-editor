@@ -1,0 +1,13 @@
+prefix=/usr
+exec_prefix=${prefix}
+bindir=${prefix}/lib/qt6/bin
+libexecdir=${prefix}/lib/qt6/libexec
+libdir=${prefix}/lib/x86_64-linux-gnu
+includedir=${prefix}/include/x86_64-linux-gnu/qt6
+
+Name: Qt6 QuickControls2Impl
+Description: Qt QuickControls2Impl module
+Version: 6.10.2
+Libs: -L${libdir} -lQt6QuickControls2Impl
+Cflags: -I${includedir}/QtQuickControls2Impl -I${includedir} -DQT_QUICKCONTROLS2IMPL_LIB
+Requires: Qt6Core Qt6Gui Qt6Quick
