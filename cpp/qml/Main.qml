@@ -5,11 +5,34 @@ import QtQuick.Window
 
 ApplicationWindow {
     id: root
-    width: 1500
-    height: 960
-    minimumWidth: 1100
-    minimumHeight: 720
+    width: 1680
+    height: 1020
+    minimumWidth: 1180
+    minimumHeight: 760
+    property bool _geomReady: false
+    onWidthChanged: if (_geomReady) saveGeomTimer.restart()
+    onHeightChanged: if (_geomReady) saveGeomTimer.restart()
+    onXChanged: if (_geomReady) saveGeomTimer.restart()
+    onYChanged: if (_geomReady) saveGeomTimer.restart()
+    Component.onCompleted: {
+        if (controller.windowWidth > 0) root.width = controller.windowWidth
+        if (controller.windowHeight > 0) root.height = controller.windowHeight
+        root.x = controller.windowX
+        root.y = controller.windowY
+        if (controller.windowMaximized) showMaximized()
+        _geomReady = true
+    }
+
+    Timer {
+        id: saveGeomTimer
+        interval: 400; repeat: false
+        onTriggered: controller.saveWindowGeometry(root.x, root.y, root.width, root.height, root.windowMaximized)
+    }
+    onVisibilityChanged: if (_geomReady) saveGeomTimer.restart()
     visible: true
+    // The app draws its own title / close bar so every surface follows the
+    // same palette, typography and button language as the rest of the UI.
+    flags: Qt.Window | Qt.FramelessWindowHint
     color: cBg0
     title: (controller.fileName.length ? controller.fileName : "Untitled.chl") + " — CHMax Studio"
 
@@ -41,25 +64,20 @@ ApplicationWindow {
     property var colWidths: ({})
     property var colLabels: controller.columnLabels()
     property int dataRev: 0
+    property bool windowMaximized: visibility === Window.Maximized
+    readonly property real tableAvailableWidth: tableView.width > 0 ? tableView.width : Math.max(s(640), root.width - s(340))
+    readonly property real tableContentWidth: root.colsTotalWidth(root.colLabels, root.tableAvailableWidth)
 
-    function colW(index, totalWidth, labels) {
-        var k = String(controller.mode) + ":" + index
-        if (colWidths[k] !== undefined && isFinite(colWidths[k]) && colWidths[k] > 40) return colWidths[k]
-        var n = labels && labels.length ? labels.length : 1
-        var base = (totalWidth !== undefined && totalWidth !== null && isFinite(totalWidth) && totalWidth > 0) ? totalWidth : (tableView.width > 0 ? tableView.width : 1200)
-        var w = base / Math.max(1, n)
-        return Math.max(s(80), isFinite(w) ? w : s(100))
+    function toggleMaximize() {
+        if (windowMaximized) showNormal()
+        else showMaximized()
     }
-    function cell(row, col) {
-        var v = controller.cellText(row, col)
-        return v === undefined || v === null ? "" : String(v)
-    }
-    function setColW(index, w) {
-        var k = String(controller.mode) + ":" + index
-        var cw = Object.assign({}, colWidths)
-        cw[k] = Math.max(s(60), w)
-        colWidths = cw
-    }
+
+    // ── Column sizing ──────────────────────────────────────────────
+    // Shared by the header and every row so resizing keeps them aligned.
+    // Explicit widths are stored per editor mode, so Channels, Transponders
+    // and Favourites each remember their own table layout.
+    function colKey(index) { return String(controller.mode) + ":" + index }
 
     function columnWeight(label) {
         var l = String(label).toLowerCase()
@@ -74,14 +92,83 @@ ApplicationWindow {
         if (l.indexOf("nid") !== -1 || l.indexOf("tid") !== -1) return 0.8
         if (l.indexOf("sid") !== -1 || l.indexOf("pmt") !== -1) return 0.8
         if (l.indexOf("index") !== -1) return 0.6
+        if (l.indexOf("t2-mi") !== -1) return 1.5
+        if (l.indexOf("multistream") !== -1) return 1.3
         return 1.0
     }
 
-    function columnWidth(index, totalWidth, labels) {
-        var totalW = 0
-        for (var i = 0; i < labels.length; i++) totalW += columnWeight(labels[i])
-        var w = totalWidth * columnWeight(labels[index]) / Math.max(1, totalW)
-        return Math.max(s(72), w)
+    function autoColumnSpace(labels, available) {
+        var explicit = 0
+        var weight = 0
+        for (var i = 0; i < labels.length; i++) {
+            var w = colWidths[colKey(i)]
+            if (w !== undefined && isFinite(w) && w > 0) explicit += w
+            else weight += columnWeight(labels[i])
+        }
+        return {space: Math.max(0, available - explicit), weight: weight}
+    }
+
+    function colW(index, labels, available) {
+        labels = labels || colLabels || []
+        if (!(available > 0) || !isFinite(available)) available = 1200
+        var w = colWidths[colKey(index)]
+        if (w !== undefined && isFinite(w) && w >= s(48)) return w
+        var info = autoColumnSpace(labels, available)
+        if (info.weight <= 0)
+            return Math.max(s(64), available / Math.max(1, labels.length))
+        return Math.max(s(64), info.space * columnWeight(labels[index]) / info.weight)
+    }
+
+    function colsTotalWidth(labels, available) {
+        labels = labels || colLabels || []
+        if (!(available > 0) || !isFinite(available)) available = 1200
+        var sum = 0
+        for (var i = 0; i < labels.length; i++) sum += colW(i, labels, available)
+        return Math.max(available, sum)
+    }
+
+    function cell(row, col) {
+        var v = controller.cellText(row, col)
+        return v === undefined || v === null ? "" : String(v)
+    }
+
+    function setColW(index, w) {
+        var cw = Object.assign({}, colWidths)
+        cw[colKey(index)] = Math.max(s(48), w)
+        colWidths = cw
+    }
+
+    function clearColW(index) {
+        var cw = Object.assign({}, colWidths)
+        delete cw[colKey(index)]
+        colWidths = cw
+    }
+
+    // Preferred field order for the generic editor.  Fields not listed keep
+    // their original object order after the known ones.  Internal type markers
+    // are hidden (implied by the editor mode); everything else stays editable.
+    function orderedEditKeys(obj) {
+        var keys = Object.keys(obj || {})
+        var skip = { "Type": true, "type": true }
+        var order = [
+            "Name", "Provider",
+            "Freq", "SR", "FEC", "Pol",
+            "SatIndex", "TPIndex",
+            "plsNumber", "msTp", "msIsid", "tsnTp", "tsnId",
+            "SID", "PmtPID", "PcrPID", "VideoPID", "TTXPID",
+            "TVType", "VideoType", "CA", "Lock", "Skip", "Hide",
+            "t2miPg", "t2miPlpId", "t2miPayloadPid",
+            "Angle", "Band", "Index"
+        ]
+        var out = []
+        for (var i = 0; i < order.length; i++) {
+            if (keys.indexOf(order[i]) !== -1 && !skip[order[i]]) out.push(order[i])
+        }
+        for (var j = 0; j < keys.length; j++) {
+            var k = keys[j]
+            if (!skip[k] && out.indexOf(k) === -1) out.push(k)
+        }
+        return out
     }
 
     function openEdit() {
@@ -104,43 +191,54 @@ ApplicationWindow {
 
     function t2miSummary(tpIndex) {
         var map = controller.t2miSummaryMap()
-        var key = String(tpIndex)
-        return map[key] || {count:0, plp:[], pids:[]}
+        return map[String(tpIndex)] || null
     }
 
-    function selectedT2MI() {
+    function selectedTpIndex() {
         var row = firstSelectedRow()
-        if (row < 0 || controller.mode !== 0) return null
+        if (row < 0) return -1
         var obj = controller.objectForEdit(row)
-        var tp = obj["TPIndex"]
-        if (tp === undefined || tp === null) return null
-        var tpIndex = parseInt(tp)
-        if (isNaN(tpIndex)) return null
-        var summary = t2miSummary(tpIndex)
-        return {tpIndex: tpIndex, summary: summary}
+        var raw = controller.mode === 1 ? obj["Index"] : obj["TPIndex"]
+        var index = parseInt(raw)
+        return isNaN(index) ? -1 : index
     }
 
-    function applyT2MI() {
+    function openMultistream() {
+        var index = selectedTpIndex()
+        if (index < 0) return
+        var tp = controller.transponderDetails(index)
+        msDialog.tpIndex = index
+        msDialog.pls = String(tp["plsNumber"] ?? 262142)
+        msDialog.msTp = String(tp["msTp"] ?? 0)
+        msDialog.msIsid = String(tp["msIsid"] ?? 0)
+        msDialog.tsnTp = String(tp["tsnTp"] ?? 0)
+        msDialog.tsnId = String(tp["tsnId"] ?? 0)
+        msDialog.open()
+    }
+
+    function openT2mi() {
         var row = firstSelectedRow()
-        if (row < 0) { t2miDialog.close(); return }
+        if (row < 0) return
+        var index = selectedTpIndex()
+        if (index < 0) return
         var obj = controller.objectForEdit(row)
-        var tpIndex = obj["TPIndex"]
-        if (tpIndex === undefined) { t2miDialog.close(); return }
-        var rows = []
-        for (var i = 0; i < tableView.count; i++) rows.push(i)
-        var count = 0
-        for (var j = 0; j < rows.length; j++) {
-            var r = rows[j]
-            var o = controller.objectForEdit(r)
-            if (String(o["TPIndex"]) !== String(tpIndex)) continue
-            o["IsT2MI"] = t2miEnable.checked ? 1 : 0
-            o["PLP"] = parseInt(plpField.text || "0")
-            o["T2MI_PID"] = parseInt(pidField.text || "4096")
-            controller.applyObjectEdit(r, o)
-            count += 1
+        t2miDialog.tpIndex = index
+        if (controller.mode === 0) {
+            t2miDialog.fromChannel = true
+            t2miDialog.pg = String(obj["t2miPg"] ?? 0)
+            t2miDialog.plp = String(obj["t2miPlpId"] ?? 0)
+            t2miDialog.pid = String(obj["t2miPayloadPid"] ?? 0)
+            t2miDialog.applyAll = false
+        } else {
+            var summary = t2miSummary(index)
+            t2miDialog.fromChannel = false
+            t2miDialog.pg = String(summary ? summary.pg : 0)
+            t2miDialog.plp = String(summary ? summary.plp : 0)
+            t2miDialog.pid = String(summary ? summary.pid : 0)
+            t2miDialog.applyAll = true
         }
-        console.log("Applied T2-MI to " + count + " channel(s) on TP " + tpIndex)
-        t2miDialog.close()
+        t2miDialog.enable = !(parseInt(t2miDialog.pg) === 0 && parseInt(t2miDialog.plp) === 0)
+        t2miDialog.open()
     }
 
     // ── Background ─────────────────────────────────────────────────
@@ -198,22 +296,22 @@ ApplicationWindow {
         MenuItem { text: "Duplicate"; onTriggered: controller.duplicateSelection() }
         MenuItem { text: "Delete"; onTriggered: controller.deleteSelection() }
         MenuSeparator {}
+        MenuItem { text: "Multistream…"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
+        MenuItem { text: "T2-MI…"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
+        MenuSeparator {}
         MenuItem { text: "Move Up"; onTriggered: controller.moveSelection(-1) }
         MenuItem { text: "Move Down"; onTriggered: controller.moveSelection(1) }
     }
 
-    Dialog {
-        id: validateDialog
-        property string text: ""
-        title: "Validation"
-        modal: true; standardButtons: Dialog.Ok
-        width: Math.min(root.width * 0.7, 720)
-        anchors.centerIn: Overlay.overlay
-        contentItem: ScrollView { implicitHeight: 320; TextArea { text: validateDialog.text; readOnly: true; wrapMode: Text.Wrap; color: root.cText; background: Rectangle { color: root.cPanelAlt; radius: s(8) } } }
+    Menu {
+        id: paramsMenu
+        MenuItem { text: "Multistream Parameters…"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
+        MenuItem { text: "T2-MI Parameters…"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
     }
 
-    // ── Edit dialogs (compact modern) ──────────────────────────────
+    // ── Reusable dialog chrome (same title/close bar as the app) ──
     component GlassDialog: Dialog {
+        id: glassDialog
         modal: true
         anchors.centerIn: Overlay.overlay
         standardButtons: Dialog.Ok | Dialog.Cancel
@@ -222,44 +320,87 @@ ApplicationWindow {
             Rectangle { anchors.fill: parent; radius: parent.radius; color: root.cGlass }
         }
         header: Rectangle {
-            implicitHeight: s(44); color: "transparent"
-            Label { anchors.left: parent.left; anchors.leftMargin: s(18); anchors.verticalCenter: parent.verticalCenter; text: parent.parent.title; color: root.cText; font.pixelSize: s(15); font.bold: true }
+            implicitHeight: s(46); color: "transparent"
+            Label {
+                anchors.left: parent.left; anchors.leftMargin: s(18); anchors.verticalCenter: parent.verticalCenter
+                text: glassDialog.title; color: root.cText; font.pixelSize: s(15); font.bold: true
+            }
+            Rectangle {
+                id: dialogClose
+                width: s(28); height: s(28); radius: s(8)
+                anchors.right: parent.right; anchors.rightMargin: s(12); anchors.verticalCenter: parent.verticalCenter
+                color: dialogCloseMa.pressed ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.22)
+                       : dialogCloseMa.containsMouse ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.14) : "transparent"
+                Label { anchors.centerIn: parent; text: "✕"; color: dialogCloseMa.containsMouse ? root.cDanger : root.cMuted; font.pixelSize: s(12); font.bold: true }
+                MouseArea { id: dialogCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: glassDialog.close() }
+            }
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
         }
     }
 
-    Dialog {
+    GlassDialog {
+        id: validateDialog
+        property string text: ""
+        title: "Validation"
+        standardButtons: Dialog.Ok
+        width: Math.min(root.width * 0.7, 720)
+        contentItem: ScrollView { implicitHeight: 320; TextArea { text: validateDialog.text; readOnly: true; wrapMode: Text.Wrap; color: root.cText; background: Rectangle { color: root.cPanelAlt; radius: s(8) } } }
+    }
+
+    // ── Edit dialogs (compact modern) ──────────────────────────────
+    GlassDialog {
         id: editDialog
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(root.width * 0.6, 720)
+        width: Math.min(root.width * 0.72, 960)
         title: controller.mode === 0 ? "Edit Channel" : controller.mode === 1 ? "Edit Transponder" : "Edit Favourite"
-        standardButtons: Dialog.Ok | Dialog.Cancel
         onAccepted: root.applyEdit()
-        background: Rectangle { radius: s(14); color: root.cPanel; border.color: root.cBorder }
         property var editKeys: []
-        onOpened: { editKeys = Object.keys(root.editObj || {}); editLoader.active = true }
+        onOpened: { editKeys = root.orderedEditKeys(root.editObj || {}); editLoader.active = true }
         onClosed: { editLoader.active = false; editKeys = [] }
-        contentItem: Loader {
-            id: editLoader
-            active: false
-            sourceComponent: ScrollView {
-                implicitHeight: Math.min(root.height * 0.65, 520)
-                clip: true
-                ListView {
-                    model: editDialog.editKeys
-                    spacing: s(6)
-                    boundsBehavior: Flickable.StopAtBounds
-                    delegate: RowLayout {
-                        width: ListView.view.width
-                        spacing: s(10)
-                        property string k: modelData
-                        Label { text: k; color: root.cMuted; Layout.preferredWidth: s(170); font.pixelSize: s(12); elide: Text.ElideRight }
-                        TextField {
-                            Layout.fillWidth: true
-                            text: String((root.editObj || {})[k] ?? "")
-                            onTextEdited: { var o = Object.assign({}, root.editObj); o[k] = text; root.editObj = o }
-                            color: root.cText; font.pixelSize: s(12)
-                            background: Rectangle { radius: s(8); color: root.cPanelAlt; border.color: parent.activeFocus ? root.cAccent : root.cBorderSoft }
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: controller.mode === 0 ? "Edit channel parameters. Type fields are managed by the editor."
+                     : controller.mode === 1 ? "Edit transponder parameters (frequency, symbol rate, FEC, polarisation, multistream)."
+                     : "Edit favourite list details."
+                color: root.cMuted; font.pixelSize: s(11)
+            }
+            Loader {
+                id: editLoader
+                Layout.fillWidth: true
+                active: false
+                sourceComponent: ScrollView {
+                    implicitWidth: Math.min(root.width * 0.68, 900)
+                    implicitHeight: Math.min(root.height * 0.72, 620)
+                    clip: true
+                    GridLayout {
+                        width: Math.max(parent.width - s(20), s(560))
+                        columns: 2
+                        columnSpacing: s(14)
+                        rowSpacing: s(10)
+                        Repeater {
+                            model: editDialog.editKeys
+                            delegate: RowLayout {
+                                Layout.fillWidth: true
+                                spacing: s(10)
+                                property string k: modelData
+                                Label {
+                                    text: k
+                                    color: root.cMuted
+                                    Layout.preferredWidth: s(180)
+                                    font.pixelSize: s(12)
+                                    font.bold: ["Freq","SR","Pol","FEC","plsNumber","msTp","msIsid","tsnTp","tsnId","t2miPg","t2miPlpId","t2miPayloadPid","Name"].indexOf(k) !== -1
+                                    elide: Text.ElideRight
+                                }
+                                TextField {
+                                    Layout.fillWidth: true
+                                    text: String((root.editObj || {})[k] ?? "")
+                                    onTextEdited: { var o = Object.assign({}, root.editObj); o[k] = text; root.editObj = o }
+                                    color: root.cText; font.pixelSize: s(12)
+                                    selectByMouse: true
+                                    background: Rectangle { radius: s(8); color: root.cPanelAlt; border.color: parent.activeFocus ? root.cAccent : root.cBorderSoft }
+                                }
+                            }
                         }
                     }
                 }
@@ -329,19 +470,93 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    GlassDialog {
+        id: msDialog
+        property int tpIndex: -1
+        property string pls: "262142"
+        property string msTp: "0"
+        property string msIsid: "0"
+        property string tsnTp: "0"
+        property string tsnId: "0"
+        title: "Multistream Parameters — TP #" + tpIndex
+        width: Math.min(root.width * 0.52, 600)
+        onAccepted: controller.setMultistream(tpIndex,
+            parseInt(pls || "0"), parseInt(msTp || "0"), parseInt(msIsid || "0"),
+            parseInt(tsnTp || "0"), parseInt(tsnId || "0"))
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+                Label { text: "PLS number"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: msDialog.pls; onTextEdited: msDialog.pls = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+                Label { text: "MS TP"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: msDialog.msTp; onTextEdited: msDialog.msTp = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+                Label { text: "MS ISID"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: msDialog.msIsid; onTextEdited: msDialog.msIsid = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+                Label { text: "TSN TP"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: msDialog.tsnTp; onTextEdited: msDialog.tsnTp = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+                Label { text: "TSN ID"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: msDialog.tsnId; onTextEdited: msDialog.tsnId = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: "Defaults are PLS 262142 and 0 for every MS/TSN field. These map directly to the receiver's plsNumber, msTp, msIsid, tsnTp and tsnId keys."
+                color: root.cMuted; font.pixelSize: s(11)
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: "Reset to defaults"
+                    color: resetMa.containsMouse ? root.cAccent : root.cMuted
+                    font.pixelSize: s(11); font.underline: resetMa.containsMouse
+                    MouseArea { id: resetMa; anchors.fill: parent; anchors.margins: -s(4); hoverEnabled: true
+                        onClicked: { msDialog.pls = "262142"; msDialog.msTp = "0"; msDialog.msIsid = "0"; msDialog.tsnTp = "0"; msDialog.tsnId = "0" }
+                    }
+                }
+            }
+        }
+    }
+
+    GlassDialog {
         id: t2miDialog
-        title: "T2-MI Parameters"
-        modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
-        anchors.centerIn: Overlay.overlay
-        width: Math.min(root.width * 0.45, 520)
-        onAccepted: root.applyT2MI()
-        background: Rectangle { radius: s(14); color: root.cPanel; border.color: root.cBorder }
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Enable T2-MI"; color: root.cMuted } CheckBox { id: t2miEnable; checked: false }
-            Label { text: "PLP"; color: root.cMuted } TextField { id: plpField; text: "0"; Layout.fillWidth: true; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "PID"; color: root.cMuted } TextField { id: pidField; text: "4096"; Layout.fillWidth: true; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+        property int tpIndex: -1
+        property bool fromChannel: false
+        property bool enable: false
+        property bool applyAll: true
+        property string pg: "0"
+        property string plp: "0"
+        property string pid: "4096"
+        title: "T2-MI Parameters — TP #" + tpIndex
+        width: Math.min(root.width * 0.5, 560)
+        onAccepted: controller.setT2mi(tpIndex, parseInt(pg || "0"), parseInt(plp || "0"),
+                                        parseInt(pid || "0"), enable, applyAll)
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+                Label { text: "Enable T2-MI"; color: root.cMuted }
+                CheckBox { checked: t2miDialog.enable; onToggled: t2miDialog.enable = checked }
+                Label { text: "PG (program)"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: t2miDialog.pg; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pg = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+                Label { text: "PLP"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: t2miDialog.plp; enabled: t2miDialog.enable; onTextEdited: t2miDialog.plp = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+                Label { text: "Payload PID"; color: root.cMuted }
+                TextField { Layout.fillWidth: true; text: t2miDialog.pid; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pid = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
+            }
+            CheckBox {
+                text: "Apply to every channel on this transponder"
+                checked: t2miDialog.applyAll
+                enabled: controller.mode === 0
+                onToggled: t2miDialog.applyAll = checked
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: "Stored in each channel as t2miPg, t2miPlpId and t2miPayloadPid. Disabling clears all three values, matching the CHMax list format."
+                color: root.cMuted; font.pixelSize: s(11)
+            }
         }
     }
 
@@ -376,6 +591,23 @@ ApplicationWindow {
         ToolTip.delay: 500
     }
 
+    component WindowButton: Rectangle {
+        id: winBtn
+        property string glyph: ""
+        property bool danger: false
+        signal clicked()
+        width: s(32); height: s(26); radius: s(7)
+        color: winBtnMa.pressed ? (danger ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.28) : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.22))
+               : winBtnMa.containsMouse ? (danger ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.16) : root.cHover) : "transparent"
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Label {
+            anchors.centerIn: parent; text: winBtn.glyph
+            color: winBtn.danger && winBtnMa.containsMouse ? root.cDanger : root.cText
+            font.pixelSize: s(12); font.bold: true
+        }
+        MouseArea { id: winBtnMa; anchors.fill: parent; hoverEnabled: true; onClicked: winBtn.clicked() }
+    }
+
     component Pill: Rectangle {
         property string text: ""
         property color tint: root.cAccent
@@ -396,6 +628,46 @@ ApplicationWindow {
         anchors.margins: s(10)
         spacing: s(10)
 
+        // ── Custom title / close bar ───────────────────────────────
+        GlassPanel {
+            Layout.fillWidth: true
+            Layout.preferredHeight: s(38)
+            pad: 0
+
+            MouseArea {
+                id: titleDrag
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                onPressed: root.startSystemMove()
+                onDoubleClicked: root.toggleMaximize()
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: s(10)
+                anchors.rightMargin: s(6)
+                spacing: s(8)
+
+                Rectangle {
+                    width: s(22); height: s(22); radius: s(6)
+                    gradient: Gradient { GradientStop { position:0; color: root.cAccent } GradientStop { position:1; color: root.cAccent2 } }
+                    Label { anchors.centerIn: parent; text: "◈"; color: "white"; font.pixelSize: s(11); font.bold: true }
+                }
+                Label { text: "CHMax Studio"; color: root.cText; font.pixelSize: s(12); font.bold: true }
+                Rectangle { width: 1; height: s(18); color: root.cBorder }
+                Label {
+                    text: controller.fileName.length ? controller.filePath : "No file loaded"
+                    color: root.cMuted; font.pixelSize: s(10); elide: Text.ElideMiddle
+                    Layout.maximumWidth: s(460)
+                }
+                Item { Layout.fillWidth: true }
+                Label { text: controller.statusText; color: root.cMuted; font.pixelSize: s(10); elide: Text.ElideRight; Layout.maximumWidth: s(240) }
+                WindowButton { glyph: "—"; onClicked: root.showMinimized() }
+                WindowButton { glyph: root.windowMaximized ? "❐" : "□"; onClicked: root.toggleMaximize() }
+                WindowButton { glyph: "✕"; danger: true; onClicked: root.close() }
+            }
+        }
+
         // ── Top command bar ────────────────────────────────────────
         GlassPanel {
             Layout.fillWidth: true
@@ -408,20 +680,6 @@ ApplicationWindow {
                 anchors.rightMargin: s(14)
                 spacing: s(10)
 
-                // Brand
-                Rectangle {
-                    width: s(36); height: s(36); radius: s(10)
-                    gradient: Gradient { GradientStop { position:0; color: root.cAccent } GradientStop { position:1; color: root.cAccent2 } }
-                    Label { anchors.centerIn: parent; text: "◈"; color: "white"; font.pixelSize: s(18); font.bold: true }
-                }
-                ColumnLayout {
-                    spacing: 0
-                    Label { text: "CHMax Studio"; color: root.cText; font.pixelSize: s(16); font.bold: true }
-                    Label { text: controller.fileName.length ? controller.filePath : "No file loaded"; color: root.cMuted; font.pixelSize: s(10); elide: Text.ElideMiddle; Layout.maximumWidth: s(360) }
-                }
-
-                Rectangle { width: 1; Layout.fillHeight: true; Layout.topMargin: s(10); Layout.bottomMargin: s(10); color: root.cBorder }
-
                 IconBtn { icon: "📂"; tip: "Open (Ctrl+O)"; onClicked: root.openWithSystemDialog() }
                 IconBtn { icon: "💾"; tip: "Save (Ctrl+S)"; onClicked: controller.filePath ? controller.saveFile("") : saveAsDialog.open() }
                 IconBtn { icon: "📝"; tip: "Save As"; onClicked: root.saveAsWithSystemDialog() }
@@ -431,6 +689,10 @@ ApplicationWindow {
 
                 IconBtn { icon: "↶"; tip: "Undo"; enabled: controller.canUndo; onClicked: controller.undo() }
                 IconBtn { icon: "↷"; tip: "Redo"; enabled: controller.canRedo; onClicked: controller.redo() }
+
+                Rectangle { width: 1; Layout.fillHeight: true; Layout.topMargin: s(10); Layout.bottomMargin: s(10); color: root.cBorder }
+
+                IconBtn { icon: "⚙"; tip: "Stream parameters"; active: paramsMenu.visible; onClicked: paramsMenu.popup() }
 
                 Item { Layout.fillWidth: true }
 
@@ -515,9 +777,13 @@ ApplicationWindow {
 
             // ── Sidebar ────────────────────────────────────────────
             GlassPanel {
-                Layout.preferredWidth: s(280)
+                id: sidebarPanel
+                Layout.preferredWidth: sidebarWidthPx
+                Layout.minimumWidth: s(220)
+                Layout.maximumWidth: Math.max(s(260), root.width - s(620))
                 Layout.fillHeight: true
                 clip: true
+                property real sidebarWidthPx: Math.max(s(220), Math.min(s(560), controller.sidebarWidth * ui))
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -553,6 +819,27 @@ ApplicationWindow {
                         spacing: s(4)
                         model: controller.categories()
                         boundsBehavior: Flickable.StopAtBounds
+                        activeFocusOnTab: true
+                        focus: false
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; minimumSize: 0.08 }
+                        function currentCategoryIndex() {
+                            for (var i = 0; i < model.length; i++)
+                                if (model[i].key === controller.category) return i
+                            return -1
+                        }
+                        function moveCategory(delta) {
+                            if (!model.length) return
+                            var base = currentIndex >= 0 ? currentIndex : currentCategoryIndex()
+                            if (base < 0) base = 0
+                            var next = Math.max(0, Math.min(model.length - 1, base + delta))
+                            currentIndex = next
+                            controller.setCategory(model[next].key)
+                            positionViewAtIndex(next, ListView.Contain)
+                        }
+                        Keys.onUpPressed: (event) => { moveCategory(-1); event.accepted = true }
+                        Keys.onDownPressed: (event) => { moveCategory(1); event.accepted = true }
+                        Keys.onReturnPressed: (event) => { moveCategory(0); event.accepted = true }
+                        Keys.onEnterPressed: (event) => { moveCategory(0); event.accepted = true }
 
                         delegate: Rectangle {
                             id: catDelegate
@@ -607,6 +894,26 @@ ApplicationWindow {
                                 MouseArea { id: qaMa; anchors.fill: parent; hoverEnabled: true; onClicked: modelData.fn() }
                             }
                         }
+                    }
+                }
+            }
+
+            // Sidebar <-> main splitter
+            Rectangle {
+                Layout.preferredWidth: s(8)
+                Layout.fillHeight: true
+                radius: s(4)
+                color: sidebarSplitMa.containsMouse || sidebarSplitMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.18) : "transparent"
+                Rectangle { anchors.centerIn: parent; width: s(2); height: s(42); radius: 1; color: sidebarSplitMa.containsMouse || sidebarSplitMa.pressed ? root.cAccent : root.cBorderSoft }
+                MouseArea {
+                    id: sidebarSplitMa
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SplitHCursor
+                    property real startX: 0; property real startW: 0
+                    onPressed: (mouse) => { startX = mapToItem(root.contentItem, mouse.x, 0).x; startW = sidebarPanel.Layout.preferredWidth }
+                    onPositionChanged: (mouse) => {
+                        if (!pressed) return
+                        var cur = mapToItem(root.contentItem, mouse.x, 0).x
+                        controller.setSidebarWidth((startW + (cur - startX)) / ui)
                     }
                 }
             }
@@ -679,7 +986,7 @@ ApplicationWindow {
                         Flickable {
                             id: headerFlick
                             anchors.fill: parent
-                            contentWidth: headerRow.width
+                            contentWidth: root.tableContentWidth
                             contentHeight: height
                             clip: true
                             interactive: false
@@ -688,22 +995,14 @@ ApplicationWindow {
                             Row {
                                 id: headerRow
                                 height: parent.height
-                                property real colsWidth: {
-                                    var labels = root.colLabels
-                                    var _cw = root.colWidths
-                                    var tw = tableView.width > 0 ? tableView.width : 1200
-                                    var sum = 0
-                                    for (var i = 0; i < labels.length; i++) sum += root.colW(i, tw, labels)
-                                    return Math.max(tw, sum)
-                                }
-                                width: colsWidth
+                                width: root.tableContentWidth
 
                                 Repeater {
                                     id: headerRepeater
                                     model: root.colLabels
                                     delegate: Rectangle {
                                         id: hdrCell
-                                        width: root.colW(index, headerRow.colsWidth, root.colLabels)
+                                        width: root.colW(index, root.colLabels, root.tableAvailableWidth)
                                         height: headerRow.height
                                         color: headerMouse.containsMouse ? root.cHover : "transparent"
                                         radius: s(8)
@@ -742,6 +1041,10 @@ ApplicationWindow {
                                                     var cur = resizeMa.mapToItem(headerRow, mouse.x, 0).x
                                                     root.setColW(colIndex, startW + (cur - startX))
                                                 }
+                                                onDoubleClicked: root.clearColW(colIndex)
+                                                ToolTip.visible: containsMouse
+                                                ToolTip.text: "Drag to resize · double-click to reset"
+                                                ToolTip.delay: 700
                                             }
                                         }
                                         Behavior on color { ColorAnimation { duration: 120 } }
@@ -771,39 +1074,103 @@ ApplicationWindow {
                             boundsBehavior: Flickable.StopAtBounds
                             reuseItems: false
                             currentIndex: -1
+                            property int selAnchor: -1
+                            readonly property real pageStep: Math.max(1, Math.floor(height / s(38)))
                             focus: true
                             activeFocusOnTab: true
                             flickableDirection: Flickable.HorizontalAndVerticalFlick
-                            contentWidth: Math.max(width, headerRow.colsWidth)
-                            onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) { currentIndex = 0; controller.selectRows([0]) }
+                            contentWidth: root.tableContentWidth
+                            onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) {
+                                currentIndex = 0; selAnchor = 0; controller.selectRows([0])
+                            }
 
                             ScrollBar.vertical: ScrollBar { id: vbar; policy: ScrollBar.AlwaysOn; minimumSize: 0.05; active: true }
                             ScrollBar.horizontal: ScrollBar { id: hbar; policy: tableView.contentWidth > tableView.width + 2 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded; minimumSize: 0.1 }
 
-                            function moveSel(delta) {
+                            // Move the current row and keep the viewport in sync. With
+                            // extend == true the selection grows from the anchor row to
+                            // the new row (Shift+Arrow), otherwise only the new row is
+                            // selected and becomes the fresh anchor.
+                            function moveSel(delta, extend) {
                                 if (count <= 0) return
                                 var base = currentIndex < 0 ? firstSelectedRow() : currentIndex
                                 if (base < 0) base = 0
                                 var next = Math.max(0, Math.min(count - 1, base + delta))
+                                if (next === currentIndex && !extend) return
                                 currentIndex = next
-                                controller.selectRows([next])
+                                if (extend && selAnchor >= 0) {
+                                    var lo = Math.min(selAnchor, next)
+                                    var hi = Math.max(selAnchor, next)
+                                    var rows = []
+                                    for (var i = lo; i <= hi; i++) rows.push(i)
+                                    controller.selectRows(rows)
+                                } else {
+                                    selAnchor = next
+                                    controller.selectRows([next])
+                                }
+                                currentIndex = next
                                 positionViewAtIndex(next, ListView.Contain)
                             }
+                            function selectAt(index, extend) {
+                                if (count <= 0) return
+                                var next = Math.max(0, Math.min(count - 1, index))
+                                currentIndex = next
+                                if (extend && selAnchor >= 0) {
+                                    var lo = Math.min(selAnchor, next)
+                                    var hi = Math.max(selAnchor, next)
+                                    var rows = []
+                                    for (var i = lo; i <= hi; i++) rows.push(i)
+                                    controller.selectRows(rows)
+                                } else {
+                                    selAnchor = next
+                                    controller.selectRows([next])
+                                }
+                                currentIndex = next
+                                positionViewAtIndex(next, ListView.Contain)
+                            }
+                            function scrollHorizontal(delta) {
+                                contentX = Math.max(0, Math.min(contentWidth - width, contentX + delta))
+                            }
                             Keys.onPressed: (event) => {
-                                if (event.key === Qt.Key_Up) { moveSel(-1); event.accepted = true }
-                                else if (event.key === Qt.Key_Down) { moveSel(1); event.accepted = true }
-                                else if (event.key === Qt.Key_Home) { if (count>0){ currentIndex=0; controller.selectRows([0]); positionViewAtBeginning() } event.accepted=true }
-                                else if (event.key === Qt.Key_End) { if (count>0){ currentIndex=count-1; controller.selectRows([currentIndex]); positionViewAtEnd() } event.accepted=true }
-                                else if (event.key === Qt.Key_PageUp) { moveSel(-12); event.accepted = true }
-                                else if (event.key === Qt.Key_PageDown) { moveSel(12); event.accepted = true }
-                                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.openEdit(); event.accepted = true }
+                                var shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                                var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                                if (event.key === Qt.Key_Up) { moveSel(-1, shift); event.accepted = true }
+                                else if (event.key === Qt.Key_Down) { moveSel(1, shift); event.accepted = true }
+                                else if (event.key === Qt.Key_PageUp) { moveSel(-pageStep, shift); event.accepted = true }
+                                else if (event.key === Qt.Key_PageDown) { moveSel(pageStep, shift); event.accepted = true }
+                                else if (event.key === Qt.Key_Home) {
+                                    if (ctrl) { contentX = 0 }
+                                    else { selectAt(0, shift); positionViewAtBeginning() }
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_End) {
+                                    if (ctrl) { contentX = Math.max(0, contentWidth - width) }
+                                    else { selectAt(count - 1, shift); positionViewAtEnd() }
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Left) {
+                                    scrollHorizontal(shift ? -s(160) : -s(48)); event.accepted = true
+                                } else if (event.key === Qt.Key_Right) {
+                                    scrollHorizontal(shift ? s(160) : s(48)); event.accepted = true
+                                } else if (event.key === Qt.Key_Space) {
+                                    if (currentIndex >= 0 && currentIndex < count)
+                                        controller.selectRows([currentIndex])
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                    root.openEdit(); event.accepted = true
+                                }
+                            }
+                            Keys.onReleased: (event) => {
+                                if (event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                                        || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown
+                                        || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                                    root.dataRev++
+                                }
                             }
 
                             delegate: Rectangle {
                                 id: rowDelegate
                                 required property int index
                                 property int rowIndex: index
-                                width: Math.max(tableView.width, headerRow.colsWidth)
+                                width: root.tableContentWidth
                                 height: s(36)
                                 radius: s(8)
                                 property bool selected: { root.dataRev; return controller.isRowSelected(rowIndex) }
@@ -822,13 +1189,11 @@ ApplicationWindow {
 
                                 Row {
                                     anchors.fill: parent
-                                    anchors.leftMargin: s(6)
-                                    anchors.rightMargin: s(6)
                                     Repeater {
                                         model: root.colLabels.length
                                         delegate: Item {
                                             property int colIndex: index
-                                            width: root.colW(colIndex, tableView.width, root.colLabels)
+                                            width: root.colW(colIndex, root.colLabels, root.tableAvailableWidth)
                                             height: rowDelegate.height
                                             Label {
                                                 anchors.fill: parent
@@ -851,14 +1216,35 @@ ApplicationWindow {
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     onClicked: (mouse) => {
                                         tableView.forceActiveFocus()
-                                        controller.selectRows([rowDelegate.rowIndex])
-                                        tableView.currentIndex = rowDelegate.rowIndex
+                                        var row = rowDelegate.rowIndex
+                                        if (mouse.button === Qt.RightButton) {
+                                            if (!controller.isRowSelected(row)) {
+                                                tableView.selAnchor = row
+                                                controller.selectRows([row])
+                                            }
+                                            tableView.currentIndex = row
+                                            root.dataRev++
+                                            rowMenu.popup()
+                                            return
+                                        }
+                                        if ((mouse.modifiers & Qt.ShiftModifier) !== 0 && tableView.selAnchor >= 0) {
+                                            var lo = Math.min(tableView.selAnchor, row)
+                                            var hi = Math.max(tableView.selAnchor, row)
+                                            var rows = []
+                                            for (var i = lo; i <= hi; i++) rows.push(i)
+                                            controller.selectRows(rows)
+                                        } else {
+                                            tableView.selAnchor = row
+                                            controller.selectRows([row])
+                                        }
+                                        tableView.currentIndex = row
                                         root.dataRev++
-                                        if (mouse.button === Qt.RightButton) rowMenu.popup()
                                     }
                                     onDoubleClicked: {
                                         tableView.forceActiveFocus()
+                                        tableView.selAnchor = rowDelegate.rowIndex
                                         controller.selectRows([rowDelegate.rowIndex])
+                                        tableView.currentIndex = rowDelegate.rowIndex
                                         root.openEdit()
                                     }
                                 }
@@ -873,10 +1259,33 @@ ApplicationWindow {
                         }
                     }
 
-                    // Summary / inspector panel
+                    // Inspector splitter
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: s(190)
+                        Layout.preferredHeight: s(8)
+                        radius: s(4)
+                        color: inspectorSplitMa.containsMouse || inspectorSplitMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.18) : "transparent"
+                        Rectangle { anchors.centerIn: parent; width: s(42); height: s(2); radius: 1; color: inspectorSplitMa.containsMouse || inspectorSplitMa.pressed ? root.cAccent : root.cBorderSoft }
+                        MouseArea {
+                            id: inspectorSplitMa
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SplitVCursor
+                            property real startY: 0; property real startH: 0
+                            onPressed: (mouse) => { startY = mapToItem(root.contentItem, 0, mouse.y).y; startH = inspectorPanel.Layout.preferredHeight }
+                            onPositionChanged: (mouse) => {
+                                if (!pressed) return
+                                var cur = mapToItem(root.contentItem, 0, mouse.y).y
+                                controller.setInspectorHeight((startH - (cur - startY)) / ui)
+                            }
+                        }
+                    }
+
+                    // Summary / inspector panel
+                    Rectangle {
+                        id: inspectorPanel
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(s(120), Math.min(s(520), controller.inspectorHeight * ui))
+                        Layout.minimumHeight: s(120)
+                        Layout.maximumHeight: s(520)
                         radius: s(12)
                         color: root.cPanelAlt
                         border.color: root.cBorderSoft
@@ -959,6 +1368,48 @@ ApplicationWindow {
         }
     }
 
+    // ── Frameless window resize handles ─────────────────────────────
+    MouseArea {
+        width: s(5); anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+        visible: !root.windowMaximized; z: 5000; cursorShape: Qt.SizeHorCursor
+        onPressed: root.startSystemResize(Qt.LeftEdge)
+    }
+    MouseArea {
+        width: s(5); anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+        visible: !root.windowMaximized; z: 5000; cursorShape: Qt.SizeHorCursor
+        onPressed: root.startSystemResize(Qt.RightEdge)
+    }
+    MouseArea {
+        height: s(5); anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
+        visible: !root.windowMaximized; z: 5000; cursorShape: Qt.SizeVerCursor
+        onPressed: root.startSystemResize(Qt.TopEdge)
+    }
+    MouseArea {
+        height: s(5); anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+        visible: !root.windowMaximized; z: 5000; cursorShape: Qt.SizeVerCursor
+        onPressed: root.startSystemResize(Qt.BottomEdge)
+    }
+    MouseArea {
+        width: s(9); height: s(9); anchors.left: parent.left; anchors.top: parent.top
+        visible: !root.windowMaximized; z: 5001; cursorShape: Qt.SizeFDiagCursor
+        onPressed: root.startSystemResize(Qt.LeftEdge | Qt.TopEdge)
+    }
+    MouseArea {
+        width: s(9); height: s(9); anchors.right: parent.right; anchors.top: parent.top
+        visible: !root.windowMaximized; z: 5001; cursorShape: Qt.SizeBDiagCursor
+        onPressed: root.startSystemResize(Qt.RightEdge | Qt.TopEdge)
+    }
+    MouseArea {
+        width: s(9); height: s(9); anchors.left: parent.left; anchors.bottom: parent.bottom
+        visible: !root.windowMaximized; z: 5001; cursorShape: Qt.SizeBDiagCursor
+        onPressed: root.startSystemResize(Qt.LeftEdge | Qt.BottomEdge)
+    }
+    MouseArea {
+        width: s(9); height: s(9); anchors.right: parent.right; anchors.bottom: parent.bottom
+        visible: !root.windowMaximized; z: 5001; cursorShape: Qt.SizeFDiagCursor
+        onPressed: root.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
+    }
+
     // ── Drop, shortcuts, connections ───────────────────────────────
     DropArea {
         anchors.fill: parent
@@ -981,7 +1432,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: saveAsDialog.open() }
     Shortcut { sequences: [StandardKey.Undo]; onActivated: controller.undo() }
     Shortcut { sequences: [StandardKey.Redo]; onActivated: controller.redo() }
-    Shortcut { sequence: StandardKey.Delete; onActivated: controller.deleteSelection() }
+    Shortcut { sequences: [StandardKey.Delete]; onActivated: controller.deleteSelection() }
     Shortcut { sequence: "Ctrl+D"; onActivated: controller.duplicateSelection() }
     Shortcut { sequence: "Ctrl+N"; onActivated: controller.newFile() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
@@ -994,10 +1445,21 @@ ApplicationWindow {
         function onCountsChanged() { categoryList.model = controller.categories(); tableView.forceLayout(); inspectorRepeater.refresh() }
         function onModeChanged() { root.colLabels = controller.columnLabels(); categoryList.model = controller.categories(); inspectorRepeater.refresh() }
         function onCategoryChanged() { categoryList.model = controller.categories(); inspectorRepeater.refresh() }
-        function onModelChanged() { root.colLabels = controller.columnLabels(); tableView.model = controller.tableModel; tableView.forceLayout(); inspectorRepeater.refresh() }
+        function onModelChanged() {
+            root.colLabels = controller.columnLabels()
+            tableView.model = controller.tableModel
+            tableView.selAnchor = -1
+            tableView.currentIndex = -1
+            tableView.forceLayout()
+            inspectorRepeater.refresh()
+        }
         function onSelectionChanged() {
             var r = root.firstSelectedRow()
-            if (r >= 0) tableView.currentIndex = r
+            // Keep the keyboard cursor on the row the user actually moved to;
+            // only fall back to the first selected row when the cursor is not
+            // part of the current (possibly Shift-extended) selection.
+            if (r >= 0 && (tableView.currentIndex < 0 || !controller.isRowSelected(tableView.currentIndex)))
+                tableView.currentIndex = r
             inspectorRepeater.refresh()
         }
         function onTabsChanged() { tabRepeater.model = controller.tabs() }

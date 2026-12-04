@@ -27,6 +27,13 @@ class QmlController : public QObject {
     Q_PROPERTY(QAbstractItemModel* tableModel READ tableModelObj NOTIFY modelChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoChanged)
+    Q_PROPERTY(int windowX READ windowX NOTIFY windowGeometryChanged)
+    Q_PROPERTY(int windowY READ windowY NOTIFY windowGeometryChanged)
+    Q_PROPERTY(int windowWidth READ windowWidth NOTIFY windowGeometryChanged)
+    Q_PROPERTY(int windowHeight READ windowHeight NOTIFY windowGeometryChanged)
+    Q_PROPERTY(bool windowMaximized READ windowMaximized NOTIFY windowGeometryChanged)
+    Q_PROPERTY(double sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY layoutChanged)
+    Q_PROPERTY(double inspectorHeight READ inspectorHeight WRITE setInspectorHeight NOTIFY layoutChanged)
 
 public:
     explicit QmlController(QObject* parent = nullptr);
@@ -65,6 +72,13 @@ public:
     bool hasSelection() const { return !m_selectedRows.isEmpty(); }
     bool canUndo() const;
     bool canRedo() const;
+    int windowX() const { return m_windowX; }
+    int windowY() const { return m_windowY; }
+    int windowWidth() const { return m_windowWidth; }
+    int windowHeight() const { return m_windowHeight; }
+    bool windowMaximized() const { return m_windowMaximized; }
+    double sidebarWidth() const { return m_sidebarWidth; }
+    double inspectorHeight() const { return m_inspectorHeight; }
 
     Q_INVOKABLE bool openFile(const QString& path);
     Q_INVOKABLE bool saveFile(const QString& path = QString());
@@ -87,6 +101,7 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE QString cellText(int row, int column);
     Q_INVOKABLE QVariantMap rowDetails(int row);
     Q_INVOKABLE QVariantMap objectForEdit(int row);
+    Q_INVOKABLE QVariantMap transponderDetails(int index);
     Q_INVOKABLE QVariantList tabs();
     Q_INVOKABLE bool isRowSelected(int row);
     Q_INVOKABLE QVariantList satellites();
@@ -105,14 +120,23 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE QString validate();
     Q_INVOKABLE void reload();
     Q_INVOKABLE QVariantMap t2miSummaryMap();
+    Q_INVOKABLE void setMultistream(int tpIndex, int plsNumber, int msTp, int msIsid,
+                                    int tsnTp, int tsnId);
+    Q_INVOKABLE void setT2mi(int tpIndex, int pg, int plp, int pid, bool enable,
+                             bool allOnTransponder);
     Q_INVOKABLE QVariantList categories();
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void rebuild();
     Q_INVOKABLE void updateStatus();
+    Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
+    Q_INVOKABLE void setSidebarWidth(double width);
+    Q_INVOKABLE void setInspectorHeight(double height);
 
 signals:
     void filePathChanged();
     void modeChanged();
+    void windowGeometryChanged();
+    void layoutChanged();
     void categoryChanged();
     void searchTextChanged();
     void sortChanged();
@@ -128,6 +152,7 @@ signals:
 
 private:
     void connectCurrent();
+    void saveSettings() const;
 
     QVector<DocState> m_tabs;
     int m_activeTab = -1;
@@ -139,4 +164,11 @@ private:
     Qt::SortOrder m_sortOrder = Qt::AscendingOrder;
     QVector<int> m_selectedRows;
     QString m_category = QStringLiteral("all");
+    int m_windowX = 80;
+    int m_windowY = 60;
+    int m_windowWidth = 1680;
+    int m_windowHeight = 1020;
+    bool m_windowMaximized = false;
+    double m_sidebarWidth = 320.0;
+    double m_inspectorHeight = 200.0;
 };

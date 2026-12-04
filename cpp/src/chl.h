@@ -70,6 +70,7 @@ bool isMultistream(const JObjectPtr& tp);
 QString multistreamSummary(const JObjectPtr& tp);
 T2MiInfo t2miInfo(const std::shared_ptr<ChlDocument>& doc, const JObjectPtr& tp);
 QString t2miSummary(const T2MiInfo& info);
+QString channelT2miSummary(const JObjectPtr& channel);
 QString transponderLabel(const JObjectPtr& tp, const QString& satName = {});
 
 QString displayValue(const JObjectPtr& object, const QString& key);

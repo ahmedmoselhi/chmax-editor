@@ -206,7 +206,7 @@ QStringList TableColumns::forMode(EditorMode mode) {
             QStringLiteral("SR"), QStringLiteral("SID"), QStringLiteral("Provider"),
             QStringLiteral("Video"), QStringLiteral("CA"), QStringLiteral("Lock"),
             QStringLiteral("Skip"), QStringLiteral("Hide"), QStringLiteral("Index"),
-            QStringLiteral("TP")};
+            QStringLiteral("TP"), QStringLiteral("T2-MI")};
 }
 
 QSet<int> TableColumns::centered(EditorMode mode) {
@@ -282,6 +282,7 @@ QString TableData::value(const JObjectPtr& object, int column, int rowIndex) con
         if (column == 13) return QString::number(object->integer("Hide", 0));
         if (column == 14) return QString::number(object->integer("Index", 0));
         if (column == 15) return QString::number(object->integer("TPIndex", 0));
+        if (column == 16) return channelT2miSummary(object);
         return {};
     }
     if (mode == EditorMode::Transponders) {
@@ -377,6 +378,8 @@ QVariant ChlTableModel::data(const QModelIndex& index, int role) const {
         if (m_mode == EditorMode::Channels && column >= 11 && column <= 13 && value == "1")
             return QColor(palette.warning);
         if (m_mode == EditorMode::Transponders && (column == 9 || column == 10) && value != "—")
+            return QColor(palette.accent);
+        if (m_mode == EditorMode::Channels && column == 16 && value != "—")
             return QColor(palette.accent);
         if (value == "—") return QColor(palette.muted);
         return {};

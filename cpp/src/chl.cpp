@@ -386,20 +386,23 @@ bool isMultistream(const JObjectPtr& tp) {
 
 QString multistreamSummary(const JObjectPtr& tp) {
     if (!tp) return QStringLiteral("—");
+    qlonglong pls = DEFAULT_PLS;
+    if (const JValue* value = tp->get("plsNumber")) pls = value->isNull() ? 0 : value->toInt(0);
     const qlonglong msTp = tp->integer("msTp", 0);
     const qlonglong msIsid = tp->integer("msIsid", 0);
     const qlonglong tsnTp = tp->integer("tsnTp", 0);
     const qlonglong tsnId = tp->integer("tsnId", 0);
-    if (msTp == 0 && msIsid == 0 && tsnTp == 0 && tsnId == 0) {
-        qlonglong pls = DEFAULT_PLS;
-        if (const JValue* value = tp->get("plsNumber")) pls = value->isNull() ? 0 : value->toInt(0);
-        return pls != DEFAULT_PLS ? QStringLiteral("PLS %1").arg(pls) : QStringLiteral("—");
-    }
+    const bool hasMs = msTp != 0 || msIsid != 0 || tsnTp != 0 || tsnId != 0;
     QStringList parts;
+    // The receiver stores the physical-layer scrambling sequence in plsNumber.
+    // 262142 is the "not multistream" default.  A real multistream stream can
+    // legitimately use PLS 0 together with MS/ISID/TSN, so show PLS whenever it
+    // differs from the default OR when other multistream fields are present.
+    if (pls != DEFAULT_PLS || hasMs) parts.append(QStringLiteral("PLS %1").arg(pls));
     if (msTp) parts.append(QStringLiteral("MS %1").arg(msTp));
     if (msIsid) parts.append(QStringLiteral("ISID %1").arg(msIsid));
     if (tsnTp || tsnId) parts.append(QStringLiteral("TSN %1/%2").arg(tsnTp).arg(tsnId));
-    return parts.join(QStringLiteral(" · "));
+    return parts.isEmpty() ? QStringLiteral("—") : parts.join(QStringLiteral(" · "));
 }
 
 T2MiInfo t2miInfo(const std::shared_ptr<ChlDocument>& doc, const JObjectPtr& tp) {
@@ -429,6 +432,17 @@ QString t2miSummary(const T2MiInfo& info) {
         .arg(info.pg)
         .arg(info.plp)
         .arg(info.pid);
+}
+
+QString channelT2miSummary(const JObjectPtr& channel) {
+    if (!channel) return QStringLiteral("—");
+    const qlonglong pg = channel->integer("t2miPg", 0);
+    const qlonglong plp = channel->integer("t2miPlpId", 0);
+    const qlonglong pid = channel->integer("t2miPayloadPid", 0);
+    // CHMax writes PG/PLP as zero for channels that are not carried in a T2-MI
+    // stream; a payload PID on its own (usually 8191/65535) is just a default.
+    if (!pg && !plp) return QStringLiteral("—");
+    return QStringLiteral("PG %1 · PLP %2 · PID %3").arg(pg).arg(plp).arg(pid);
 }
 
 QString transponderLabel(const JObjectPtr& tp, const QString& satName) {

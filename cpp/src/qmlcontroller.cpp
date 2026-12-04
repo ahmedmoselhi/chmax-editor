@@ -5,9 +5,57 @@
 #include <QDir>
 #include <QRegularExpression>
 #include <QProcess>
+#include <QSet>
+#include <QSettings>
 #include <algorithm>
 
+namespace {
+
+// Keep the receiver's original JSON type when a value is edited in the generic
+// field editor.  In particular the CHMax multistream/T2-MI parameters
+// (plsNumber, msTp, msIsid, tsnTp, tsnId, t2miPg, t2miPlpId,
+// t2miPayloadPid) are JSON numbers; editing them through a TextField must not
+// silently turn them into quoted strings.
+JValue coerceEditedValue(const JValue* existing, const QVariant& value) {
+    if (existing) {
+        switch (existing->type()) {
+        case JValue::Type::Number: {
+            const QString text = value.toString().trimmed();
+            bool ok = false;
+            const qlonglong integer = text.toLongLong(&ok);
+            if (ok) return JValue::number(integer);
+            const double floating = text.toDouble(&ok);
+            if (ok) return JValue::number(floating);
+            return JValue::number(qlonglong(0));
+        }
+        case JValue::Type::Bool:
+            return JValue::boolValue(value.toBool());
+        case JValue::Type::String:
+            return JValue::string(value.toString());
+        default:
+            break;
+        }
+    }
+    if (value.typeId() == QMetaType::Int || value.typeId() == QMetaType::LongLong)
+        return JValue::number(value.toLongLong());
+    if (value.typeId() == QMetaType::Double) return JValue::number(value.toDouble());
+    if (value.typeId() == QMetaType::Bool) return JValue::boolValue(value.toBool());
+    return JValue::string(value.toString());
+}
+
+} // namespace
+
 QmlController::QmlController(QObject* parent) : QObject(parent) {
+    QSettings s(QStringLiteral("CHMax"), QStringLiteral("CHMaxEditor"));
+    m_dark = s.value(QStringLiteral("ui/dark"), true).toBool();
+    m_scale = s.value(QStringLiteral("ui/scale"), 1.0).toDouble();
+    m_windowX = s.value(QStringLiteral("window/x"), 80).toInt();
+    m_windowY = s.value(QStringLiteral("window/y"), 60).toInt();
+    m_windowWidth = s.value(QStringLiteral("window/width"), 1680).toInt();
+    m_windowHeight = s.value(QStringLiteral("window/height"), 1020).toInt();
+    m_windowMaximized = s.value(QStringLiteral("window/maximized"), false).toBool();
+    m_sidebarWidth = s.value(QStringLiteral("layout/sidebarWidth"), 320.0).toDouble();
+    m_inspectorHeight = s.value(QStringLiteral("layout/inspectorHeight"), 200.0).toDouble();
     newFile();
 }
 
@@ -189,18 +237,56 @@ void QmlController::setSearchText(const QString& text) {
     emit countsChanged();
 }
 
+void QmlController::saveSettings() const {
+    QSettings s(QStringLiteral("CHMax"), QStringLiteral("CHMaxEditor"));
+    s.setValue(QStringLiteral("ui/dark"), m_dark);
+    s.setValue(QStringLiteral("ui/scale"), m_scale);
+    s.setValue(QStringLiteral("window/x"), m_windowX);
+    s.setValue(QStringLiteral("window/y"), m_windowY);
+    s.setValue(QStringLiteral("window/width"), m_windowWidth);
+    s.setValue(QStringLiteral("window/height"), m_windowHeight);
+    s.setValue(QStringLiteral("window/maximized"), m_windowMaximized);
+    s.setValue(QStringLiteral("layout/sidebarWidth"), m_sidebarWidth);
+    s.setValue(QStringLiteral("layout/inspectorHeight"), m_inspectorHeight);
+}
+
 void QmlController::setDark(bool dark) {
     if (dark == m_dark) return;
     m_dark = dark;
     for (auto& t : m_tabs) if (t.model) t.model->dark = dark;
+    saveSettings();
     emit darkChanged();
 }
 
 void QmlController::setUiScale(double scale) {
-    const double clamped = qBound(0.25, scale, 3.0);
+    const double clamped = qBound(0.8, scale, 1.8);
     if (qFuzzyCompare(clamped + 1.0, m_scale + 1.0)) return;
     m_scale = clamped;
+    saveSettings();
     emit uiScaleChanged();
+}
+
+void QmlController::saveWindowGeometry(int x, int y, int width, int height, bool maximized) {
+    const bool changed = (m_windowX != x || m_windowY != y || m_windowWidth != width
+                          || m_windowHeight != height || m_windowMaximized != maximized);
+    m_windowX = x; m_windowY = y; m_windowWidth = width; m_windowHeight = height; m_windowMaximized = maximized;
+    if (changed) { saveSettings(); emit windowGeometryChanged(); }
+}
+
+void QmlController::setSidebarWidth(double width) {
+    const double clamped = qBound(220.0, width, 560.0);
+    if (qFuzzyCompare(m_sidebarWidth + 1.0, clamped + 1.0)) return;
+    m_sidebarWidth = clamped;
+    saveSettings();
+    emit layoutChanged();
+}
+
+void QmlController::setInspectorHeight(double height) {
+    const double clamped = qBound(120.0, height, 520.0);
+    if (qFuzzyCompare(m_inspectorHeight + 1.0, clamped + 1.0)) return;
+    m_inspectorHeight = clamped;
+    saveSettings();
+    emit layoutChanged();
 }
 
 void QmlController::sortByColumn(int column) {
@@ -332,10 +418,13 @@ QVariantList QmlController::categories() {
             if (tp) chPerSat[tp->integer("SatIndex", -1)] += 1;
         }
         for (const auto& sat : c->doc->sats) {
-            int idx = sat->integer("Index");  // CHL format uses capital "Index"
+            const int idx = sat->integer("Index");  // CHL format uses capital "Index"
+            const QString name = sat->string("Name");
+            const QString angle = formatSatAngle(sat->get("Angle"));
             m.clear();
             m["key"] = QStringLiteral("sat:%1").arg(idx);
-            m["label"] = sat->string("Name");
+            m["label"] = angle.isEmpty() || angle == QStringLiteral("—") ? name
+                         : QStringLiteral("%1 (%2)").arg(name, angle);
             m["count"] = QVariant::fromValue(chPerSat.value(idx, 0));
             out.append(m);
         }
@@ -347,12 +436,14 @@ QVariantList QmlController::categories() {
             tpCounts[tp->integer("SatIndex", -1)] += 1;
         }
         for (const auto& sat : c->doc->sats) {
-            qlonglong satIdx = sat->integer("Index", -1);
+            const qlonglong satIdx = sat->integer("Index", -1);
             QString satName = sat->string("Name");
             if (satName.isEmpty()) satName = QStringLiteral("Sat %1").arg(satIdx);
+            const QString angle = formatSatAngle(sat->get("Angle"));
             m.clear();
             m["key"] = QStringLiteral("tpsat:%1").arg(satIdx);
-            m["label"] = satName;
+            m["label"] = angle.isEmpty() || angle == QStringLiteral("—") ? satName
+                         : QStringLiteral("%1 (%2)").arg(satName, angle);
             m["count"] = QVariant::fromValue(tpCounts.value(satIdx, 0));
             out.append(m);
         }
@@ -435,6 +526,20 @@ QVariantMap QmlController::objectForEdit(int row) {
     return rowDetails(row);
 }
 
+QVariantMap QmlController::transponderDetails(int index) {
+    QVariantMap out;
+    auto* c = current();
+    if (!c || !c->doc) return out;
+    const JObjectPtr tp = c->doc->tpByIndex.value(index);
+    if (!tp) return out;
+    for (const auto& f : tp->fields) {
+        if (f.second.isString()) out[f.first] = f.second.toString();
+        else if (f.second.isNumber()) out[f.first] = f.second.toInt();
+        else if (f.second.isBool()) out[f.first] = f.second.toBool();
+    }
+    return out;
+}
+
 QVariantList QmlController::tabs() {
     QVariantList out;
     for (int i = 0; i < m_tabs.size(); ++i) {
@@ -459,7 +564,12 @@ QVariantList QmlController::satellites() {
     for (const auto& sat : c->doc->sats) {
         QVariantMap m;
         m["index"] = sat->integer("Index");
-        m["name"] = sat->string("Name");
+        const QString name = sat->string("Name");
+        const QString angle = formatSatAngle(sat->get("Angle"));
+        m["name"] = name;
+        m["angle"] = angle;
+        m["label"] = angle.isEmpty() || angle == QStringLiteral("—") ? name
+                     : QStringLiteral("%1 (%2)").arg(name, angle);
         out.append(m);
     }
     return out;
@@ -490,12 +600,10 @@ bool QmlController::applyObjectEdit(int row, const QVariantMap& fields) {
     if (!obj) return false;
     QVector<QPair<QString, JValue>> updates;
     for (auto it = fields.begin(); it != fields.end(); ++it) {
-        if (it.value().typeId() == QMetaType::Int || it.value().typeId() == QMetaType::LongLong)
-            updates.append({it.key(), JValue::number(it.value().toLongLong())});
-        else if (it.value().typeId() == QMetaType::Bool)
-            updates.append({it.key(), JValue::boolValue(it.value().toBool())});
-        else
-            updates.append({it.key(), JValue::string(it.value().toString())});
+        if (it.key() == QStringLiteral("type")) continue; // synthetic, not stored in the file
+        const JValue* existing = obj->get(it.key());
+        if (!existing) continue; // only edit fields that already exist
+        updates.append({it.key(), coerceEditedValue(existing, it.value())});
     }
     if (!updates.isEmpty()) c->controller->editObject(obj, updates);
     return true;
@@ -583,6 +691,95 @@ QString QmlController::exportFileDialog() {
 }
 QString QmlController::validate() { auto* c = current(); return c && c->doc ? c->doc->validate().join('\n') : QString(); }
 void QmlController::reload() { auto* c = current(); if (c && !c->doc->path.isEmpty()) { QString p = c->doc->path; c->doc = ChlDocument::load(p); rebuild(); } }
-QVariantMap QmlController::t2miSummaryMap() { return {}; }
+QVariantMap QmlController::t2miSummaryMap() {
+    QVariantMap out;
+    auto* c = current();
+    if (!c || !c->doc) return out;
+
+    // One pass over the channels, grouped by TP.  Channels are only counted as
+    // T2-MI when PG or PLP is non-zero, matching t2miInfo() and the file format
+    // (a lone payload PID of 0/8191/65535 is just a default, not T2-MI).
+    struct T2miAcc {
+        int count = 0;
+        qlonglong pg = 0;
+        qlonglong plp = 0;
+        qlonglong pid = 0;
+        QVariantList pids;
+        QSet<qlonglong> seen;
+    };
+    QHash<qlonglong, T2miAcc> byTp;
+    for (const JObjectPtr& channel : c->doc->channels) {
+        const qlonglong pg = channel->integer("t2miPg", 0);
+        const qlonglong plp = channel->integer("t2miPlpId", 0);
+        if (!pg && !plp) continue;
+        T2miAcc& acc = byTp[channel->integer("TPIndex", -1)];
+        if (acc.count == 0) {
+            acc.pg = pg;
+            acc.plp = plp;
+            acc.pid = channel->integer("t2miPayloadPid", 0);
+        }
+        ++acc.count;
+        const qlonglong pid = channel->integer("t2miPayloadPid", 0);
+        if (!acc.seen.contains(pid)) {
+            acc.seen.insert(pid);
+            acc.pids.append(static_cast<qlonglong>(pid));
+        }
+    }
+    for (auto it = byTp.constBegin(); it != byTp.constEnd(); ++it) {
+        QVariantMap entry;
+        entry["count"] = it.value().count;
+        entry["pg"] = it.value().pg;
+        entry["plp"] = it.value().plp;
+        entry["pid"] = it.value().pid;
+        entry["pids"] = it.value().pids;
+        out[QString::number(it.key())] = entry;
+    }
+    return out;
+}
+
+void QmlController::setMultistream(int tpIndex, int plsNumber, int msTp, int msIsid,
+                                   int tsnTp, int tsnId) {
+    auto* c = current();
+    if (!c || !c->controller || !c->doc) return;
+    const JObjectPtr tp = c->doc->tpByIndex.value(tpIndex);
+    if (!tp) return;
+    QVector<QPair<QString, JValue>> updates{
+        {QStringLiteral("plsNumber"), jv(qlonglong(plsNumber))},
+        {QStringLiteral("msTp"), jv(qlonglong(msTp))},
+        {QStringLiteral("msIsid"), jv(qlonglong(msIsid))},
+        {QStringLiteral("tsnTp"), jv(qlonglong(tsnTp))},
+        {QStringLiteral("tsnId"), jv(qlonglong(tsnId))},
+    };
+    c->controller->editObject(tp, updates, QStringLiteral("Multistream parameters"));
+}
+
+void QmlController::setT2mi(int tpIndex, int pg, int plp, int pid, bool enable,
+                            bool allOnTransponder) {
+    auto* c = current();
+    if (!c || !c->controller || !c->doc) return;
+    QVector<JObjectPtr> targets;
+    if (c->mode == EditorMode::Transponders || allOnTransponder) {
+        for (const JObjectPtr& channel : c->doc->channels)
+            if (channel->integer("TPIndex", -1) == tpIndex) targets.append(channel);
+    } else {
+        for (int row : c->selectedRows) {
+            const JObjectPtr object = c->model ? c->model->objectAt(row) : JObjectPtr();
+            if (object && object->type() == QStringLiteral("ch")) targets.append(object);
+        }
+    }
+    if (targets.isEmpty()) return;
+    const qlonglong savedPg = enable ? qMax(0, pg) : 0;
+    const qlonglong savedPlp = enable ? qMax(0, plp) : 0;
+    const qlonglong savedPid = enable ? qMax(0, pid) : 0;
+    QVector<QPair<JObjectPtr, QVector<QPair<QString, JValue>>>> edits;
+    edits.reserve(targets.size());
+    for (const JObjectPtr& channel : targets) {
+        edits.append({channel,
+                      {{QStringLiteral("t2miPg"), jv(savedPg)},
+                       {QStringLiteral("t2miPlpId"), jv(savedPlp)},
+                       {QStringLiteral("t2miPayloadPid"), jv(savedPid)}}});
+    }
+    c->controller->editObjects(edits, QStringLiteral("T2-MI parameters"));
+}
 
 // Signals needed

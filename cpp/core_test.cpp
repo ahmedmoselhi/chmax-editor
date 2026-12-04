@@ -14,11 +14,20 @@ int main(int argc, char** argv) {
     f.open(QIODevice::ReadOnly);
     const QByteArray original = f.readAll();
     const QByteArray rendered = dumpJsonObjects(doc->objects, doc->hadBom).toUtf8();
+    int multistreams = 0;
+    for (const JObjectPtr& tp : doc->tps)
+        if (isMultistream(tp)) ++multistreams;
+    int t2miChannels = 0;
+    for (const JObjectPtr& channel : doc->channels)
+        if (channel->integer("t2miPg", 0) || channel->integer("t2miPlpId", 0))
+            ++t2miChannels;
     QTextStream(stdout) << "objects=" << doc->objects.size()
                         << " sats=" << doc->sats.size()
                         << " tps=" << doc->tps.size()
                         << " channels=" << doc->channels.size()
                         << " favs=" << doc->favs.size()
+                        << " multistreamTps=" << multistreams
+                        << " t2miChannels=" << t2miChannels
                         << " bytes=" << rendered.size()
                         << " original=" << original.size()
                         << " exact=" << (rendered == original ? "yes" : "no") << "\n";
