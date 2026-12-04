@@ -138,6 +138,10 @@ template <> constexpr inline auto QmlController::qt_create_metaobjectdata<qt_met
         "maximized",
         "setSidebarWidth",
         "setInspectorHeight",
+        "moveSatellite",
+        "satIndex",
+        "sortSatellites",
+        "sortChannels",
         "filePath",
         "fileName",
         "searchText",
@@ -351,54 +355,66 @@ template <> constexpr inline auto QmlController::qt_create_metaobjectdata<qt_met
         QtMocHelpers::MethodData<void(double)>(99, 2, QMC::AccessPublic, QMetaType::Void, {{
             { QMetaType::Double, 96 },
         }}),
+        // Method 'moveSatellite'
+        QtMocHelpers::MethodData<void(int, int)>(100, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { QMetaType::Int, 101 }, { QMetaType::Int, 67 },
+        }}),
+        // Method 'sortSatellites'
+        QtMocHelpers::MethodData<void(const QString &)>(102, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { QMetaType::QString, 27 },
+        }}),
+        // Method 'sortChannels'
+        QtMocHelpers::MethodData<void(const QString &)>(103, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { QMetaType::QString, 27 },
+        }}),
     };
     QtMocHelpers::UintData qt_properties {
         // property 'filePath'
-        QtMocHelpers::PropertyData<QString>(100, QMetaType::QString, QMC::DefaultPropertyFlags, 0),
+        QtMocHelpers::PropertyData<QString>(104, QMetaType::QString, QMC::DefaultPropertyFlags, 0),
         // property 'fileName'
-        QtMocHelpers::PropertyData<QString>(101, QMetaType::QString, QMC::DefaultPropertyFlags, 0),
+        QtMocHelpers::PropertyData<QString>(105, QMetaType::QString, QMC::DefaultPropertyFlags, 0),
         // property 'mode'
         QtMocHelpers::PropertyData<int>(27, QMetaType::Int, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 1),
         // property 'category'
         QtMocHelpers::PropertyData<QString>(29, QMetaType::QString, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 4),
         // property 'searchText'
-        QtMocHelpers::PropertyData<QString>(102, QMetaType::QString, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 5),
+        QtMocHelpers::PropertyData<QString>(106, QMetaType::QString, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 5),
         // property 'sortColumn'
-        QtMocHelpers::PropertyData<int>(103, QMetaType::Int, QMC::DefaultPropertyFlags, 6),
+        QtMocHelpers::PropertyData<int>(107, QMetaType::Int, QMC::DefaultPropertyFlags, 6),
         // property 'sortOrder'
-        QtMocHelpers::PropertyData<int>(104, QMetaType::Int, QMC::DefaultPropertyFlags, 6),
+        QtMocHelpers::PropertyData<int>(108, QMetaType::Int, QMC::DefaultPropertyFlags, 6),
         // property 'dark'
         QtMocHelpers::PropertyData<bool>(33, QMetaType::Bool, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 7),
         // property 'uiScale'
-        QtMocHelpers::PropertyData<double>(105, QMetaType::Double, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 8),
+        QtMocHelpers::PropertyData<double>(109, QMetaType::Double, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 8),
         // property 'totalCount'
-        QtMocHelpers::PropertyData<int>(106, QMetaType::Int, QMC::DefaultPropertyFlags, 9),
+        QtMocHelpers::PropertyData<int>(110, QMetaType::Int, QMC::DefaultPropertyFlags, 9),
         // property 'visibleCount'
-        QtMocHelpers::PropertyData<int>(107, QMetaType::Int, QMC::DefaultPropertyFlags, 9),
+        QtMocHelpers::PropertyData<int>(111, QMetaType::Int, QMC::DefaultPropertyFlags, 9),
         // property 'statusText'
-        QtMocHelpers::PropertyData<QString>(108, QMetaType::QString, QMC::DefaultPropertyFlags, 10),
+        QtMocHelpers::PropertyData<QString>(112, QMetaType::QString, QMC::DefaultPropertyFlags, 10),
         // property 'hasSelection'
-        QtMocHelpers::PropertyData<bool>(109, QMetaType::Bool, QMC::DefaultPropertyFlags, 11),
+        QtMocHelpers::PropertyData<bool>(113, QMetaType::Bool, QMC::DefaultPropertyFlags, 11),
         // property 'tableModel'
-        QtMocHelpers::PropertyData<QAbstractItemModel*>(110, 0x80000000 | 111, QMC::DefaultPropertyFlags | QMC::EnumOrFlag, 14),
+        QtMocHelpers::PropertyData<QAbstractItemModel*>(114, 0x80000000 | 115, QMC::DefaultPropertyFlags | QMC::EnumOrFlag, 14),
         // property 'canUndo'
-        QtMocHelpers::PropertyData<bool>(112, QMetaType::Bool, QMC::DefaultPropertyFlags, 12),
+        QtMocHelpers::PropertyData<bool>(116, QMetaType::Bool, QMC::DefaultPropertyFlags, 12),
         // property 'canRedo'
-        QtMocHelpers::PropertyData<bool>(113, QMetaType::Bool, QMC::DefaultPropertyFlags, 12),
+        QtMocHelpers::PropertyData<bool>(117, QMetaType::Bool, QMC::DefaultPropertyFlags, 12),
         // property 'windowX'
-        QtMocHelpers::PropertyData<int>(114, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
+        QtMocHelpers::PropertyData<int>(118, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
         // property 'windowY'
-        QtMocHelpers::PropertyData<int>(115, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
+        QtMocHelpers::PropertyData<int>(119, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
         // property 'windowWidth'
-        QtMocHelpers::PropertyData<int>(116, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
+        QtMocHelpers::PropertyData<int>(120, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
         // property 'windowHeight'
-        QtMocHelpers::PropertyData<int>(117, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
+        QtMocHelpers::PropertyData<int>(121, QMetaType::Int, QMC::DefaultPropertyFlags, 2),
         // property 'windowMaximized'
-        QtMocHelpers::PropertyData<bool>(118, QMetaType::Bool, QMC::DefaultPropertyFlags, 2),
+        QtMocHelpers::PropertyData<bool>(122, QMetaType::Bool, QMC::DefaultPropertyFlags, 2),
         // property 'sidebarWidth'
-        QtMocHelpers::PropertyData<double>(119, QMetaType::Double, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 3),
+        QtMocHelpers::PropertyData<double>(123, QMetaType::Double, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 3),
         // property 'inspectorHeight'
-        QtMocHelpers::PropertyData<double>(120, QMetaType::Double, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 3),
+        QtMocHelpers::PropertyData<double>(124, QMetaType::Double, QMC::DefaultPropertyFlags | QMC::Writable | QMC::StdCppSet, 3),
     };
     QtMocHelpers::UintData qt_enums {
     };
@@ -507,6 +523,9 @@ void QmlController::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _i
         case 64: _t->saveWindowGeometry((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<int>>(_a[2])),(*reinterpret_cast<std::add_pointer_t<int>>(_a[3])),(*reinterpret_cast<std::add_pointer_t<int>>(_a[4])),(*reinterpret_cast<std::add_pointer_t<bool>>(_a[5]))); break;
         case 65: _t->setSidebarWidth((*reinterpret_cast<std::add_pointer_t<double>>(_a[1]))); break;
         case 66: _t->setInspectorHeight((*reinterpret_cast<std::add_pointer_t<double>>(_a[1]))); break;
+        case 67: _t->moveSatellite((*reinterpret_cast<std::add_pointer_t<int>>(_a[1])),(*reinterpret_cast<std::add_pointer_t<int>>(_a[2]))); break;
+        case 68: _t->sortSatellites((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
+        case 69: _t->sortChannels((*reinterpret_cast<std::add_pointer_t<QString>>(_a[1]))); break;
         default: ;
         }
     }
@@ -614,14 +633,14 @@ int QmlController::qt_metacall(QMetaObject::Call _c, int _id, void **_a)
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 67)
+        if (_id < 70)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 67;
+        _id -= 70;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 67)
+        if (_id < 70)
             *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType();
-        _id -= 67;
+        _id -= 70;
     }
     if (_c == QMetaObject::ReadProperty || _c == QMetaObject::WriteProperty
             || _c == QMetaObject::ResetProperty || _c == QMetaObject::BindableProperty

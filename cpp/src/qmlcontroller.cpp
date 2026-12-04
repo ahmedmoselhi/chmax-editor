@@ -782,4 +782,182 @@ void QmlController::setT2mi(int tpIndex, int pg, int plp, int pid, bool enable,
     c->controller->editObjects(edits, QStringLiteral("T2-MI parameters"));
 }
 
+static qlonglong satAngleSortValue(const JObjectPtr& sat) {
+    if (!sat) return 999999;
+    const JValue* value = sat->get("Angle");
+    if (!value) return 999999;
+    const QString text = value->toString().trimmed();
+    bool ok = false;
+    const qlonglong angle = text.toLongLong(&ok);
+    if (!ok) return 999999;
+    // CHMax stores 0..1800 as East, >1800 as West (3600-angle). Sort W->E.
+    if (angle > 1800) return -((3600 - angle));
+    return angle;
+}
+
+static qlonglong channelFreqSortValue(const std::shared_ptr<ChlDocument>& doc, const JObjectPtr& ch) {
+    if (!doc || !ch) return 999999999;
+    const JObjectPtr tp = doc->tpForChannel(ch);
+    if (!tp) return 999999999;
+    const JValue* v = tp->get("Freq");
+    if (!v) return 999999999;
+    bool ok = false;
+    const qlonglong n = v->toString().trimmed().toLongLong(&ok);
+    return ok ? n : 999999999;
+}
+
+void QmlController::moveSatellite(int satIndex, int delta) {
+    auto* c = current();
+    if (!c || !c->doc) return;
+    int pos = -1;
+    for (int i = 0; i < c->doc->objects.size(); ++i) {
+        const JObjectPtr& obj = c->doc->objects[i];
+        if (obj && obj->type() == QStringLiteral("sat") && obj->integer("Index", -1) == satIndex) { pos = i; break; }
+    }
+    if (pos < 0) return;
+    int nextPos = pos + (delta < 0 ? -1 : 1);
+    while (nextPos >= 0 && nextPos < c->doc->objects.size()) {
+        const JObjectPtr& t = c->doc->objects[nextPos];
+        if (t && t->type() == QStringLiteral("sat")) break;
+        nextPos += (delta < 0 ? -1 : 1);
+    }
+    if (nextPos < 0 || nextPos >= c->doc->objects.size()) return;
+    const JObjectPtr moving = c->doc->objects[pos];
+    const JObjectPtr target = c->doc->objects[nextPos];
+    if (!moving || !target) return;
+    if (c->controller) c->controller->moveObject(moving, target, QStringLiteral("Move satellite"));
+}
+
+void QmlController::sortSatellites(const QString& mode) {
+    auto* c = current();
+    if (!c || !c->doc || c->doc->sats.size() < 2) return;
+    QVector<JObjectPtr> sorted = c->doc->sats;
+    if (mode == QStringLiteral("position")) {
+        std::stable_sort(sorted.begin(), sorted.end(), [](const JObjectPtr& a, const JObjectPtr& b) {
+            const qlonglong aa = satAngleSortValue(a);
+            const qlonglong bb = satAngleSortValue(b);
+            if (aa != bb) return aa < bb;
+            return a->string("Name").toCaseFolded() < b->string("Name").toCaseFolded();
+        });
+    } else {
+        std::stable_sort(sorted.begin(), sorted.end(), [](const JObjectPtr& a, const JObjectPtr& b) {
+            const QString an = a->string("Name").toCaseFolded();
+            const QString bn = b->string("Name").toCaseFolded();
+            if (an != bn) return an < bn;
+            return satAngleSortValue(a) < satAngleSortValue(b);
+        });
+    }
+
+    bool same = true;
+    for (int i = 0; i < sorted.size() && i < c->doc->sats.size(); ++i) {
+        if (sorted[i].get() != c->doc->sats[i].get()) { same = false; break; }
+    }
+    if (same) return;
+
+    QVector<JObjectPtr> rebuilt;
+    rebuilt.reserve(c->doc->objects.size());
+    int satPos = 0;
+    for (const JObjectPtr& obj : c->doc->objects) {
+        if (obj && obj->type() == QStringLiteral("sat")) {
+            if (satPos < sorted.size()) rebuilt.append(sorted[satPos++]);
+        } else {
+            rebuilt.append(obj);
+        }
+    }
+    while (satPos < sorted.size()) rebuilt.append(sorted[satPos++]);
+    c->doc->objects = rebuilt;
+    c->doc->reindex();
+    c->doc->syncIndex();
+    if (c->undo) c->undo->clear();
+    c->sortColumn = -1;
+    c->sortOrder = Qt::AscendingOrder;
+    m_sortColumn = -1;
+    m_sortOrder = Qt::AscendingOrder;
+    if (c->controller) {
+        c->controller->resetSort();
+        c->controller->rebuildFromDocument();
+    }
+    rebuild();
+    emit sortChanged();
+    emit undoChanged();
+}
+
+void QmlController::sortChannels(const QString& mode) {
+    auto* c = current();
+    if (!c || !c->doc || c->doc->channels.size() < 2) return;
+    QVector<JObjectPtr> sorted = c->doc->channels;
+    const auto doc = c->doc;
+    if (mode == QStringLiteral("frequency")) {
+        std::stable_sort(sorted.begin(), sorted.end(), [&doc](const JObjectPtr& a, const JObjectPtr& b) {
+            const qlonglong fa = channelFreqSortValue(doc, a);
+            const qlonglong fb = channelFreqSortValue(doc, b);
+            if (fa != fb) return fa < fb;
+            const QString an = a->string("Name").toCaseFolded();
+            const QString bn = b->string("Name").toCaseFolded();
+            if (an != bn) return an < bn;
+            return a->integer("SID", 0) < b->integer("SID", 0);
+        });
+    } else if (mode == QStringLiteral("provider")) {
+        std::stable_sort(sorted.begin(), sorted.end(), [](const JObjectPtr& a, const JObjectPtr& b) {
+            const QString ap = a->string("Provider").toCaseFolded();
+            const QString bp = b->string("Provider").toCaseFolded();
+            if (ap != bp) return ap < bp;
+            const QString an = a->string("Name").toCaseFolded();
+            const QString bn = b->string("Name").toCaseFolded();
+            if (an != bn) return an < bn;
+            return a->integer("SID", 0) < b->integer("SID", 0);
+        });
+    } else if (mode == QStringLiteral("sid")) {
+        std::stable_sort(sorted.begin(), sorted.end(), [](const JObjectPtr& a, const JObjectPtr& b) {
+            const qlonglong sa = a->integer("SID", 999999999);
+            const qlonglong sb = b->integer("SID", 999999999);
+            if (sa != sb) return sa < sb;
+            return a->string("Name").toCaseFolded() < b->string("Name").toCaseFolded();
+        });
+    } else { // name
+        std::stable_sort(sorted.begin(), sorted.end(), [&doc](const JObjectPtr& a, const JObjectPtr& b) {
+            const QString an = a->string("Name").toCaseFolded();
+            const QString bn = b->string("Name").toCaseFolded();
+            if (an != bn) return an < bn;
+            const qlonglong fa = channelFreqSortValue(doc, a);
+            const qlonglong fb = channelFreqSortValue(doc, b);
+            if (fa != fb) return fa < fb;
+            return a->integer("SID", 0) < b->integer("SID", 0);
+        });
+    }
+
+    bool same = true;
+    for (int i = 0; i < sorted.size() && i < c->doc->channels.size(); ++i) {
+        if (sorted[i].get() != c->doc->channels[i].get()) { same = false; break; }
+    }
+    if (same) return;
+
+    QVector<JObjectPtr> rebuilt;
+    rebuilt.reserve(c->doc->objects.size());
+    int chPos = 0;
+    for (const JObjectPtr& obj : c->doc->objects) {
+        if (obj && obj->type() == QStringLiteral("ch")) {
+            if (chPos < sorted.size()) rebuilt.append(sorted[chPos++]);
+        } else {
+            rebuilt.append(obj);
+        }
+    }
+    while (chPos < sorted.size()) rebuilt.append(sorted[chPos++]);
+    c->doc->objects = rebuilt;
+    c->doc->reindex();
+    c->doc->syncIndex();
+    if (c->undo) c->undo->clear();
+    c->sortColumn = -1;
+    c->sortOrder = Qt::AscendingOrder;
+    m_sortColumn = -1;
+    m_sortOrder = Qt::AscendingOrder;
+    if (c->controller) {
+        c->controller->resetSort();
+        c->controller->rebuildFromDocument();
+    }
+    rebuild();
+    emit sortChanged();
+    emit undoChanged();
+}
+
 // Signals needed

@@ -131,6 +131,9 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
     Q_INVOKABLE void setSidebarWidth(double width);
     Q_INVOKABLE void setInspectorHeight(double height);
+    Q_INVOKABLE void moveSatellite(int satIndex, int delta);
+    Q_INVOKABLE void sortSatellites(const QString& mode);
+    Q_INVOKABLE void sortChannels(const QString& mode);
 
 signals:
     void filePathChanged();
