@@ -1,0 +1,215 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+env:
+  QT_VERSION: '6.5.1'
+  APP_VERSION: '1.0.0'
+  APP_NAME: chmax-editor
+
+jobs:
+  build-windows:
+    name: Windows x64
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        id: install-qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2019_64
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Deploy Qt
+        run: ${{ steps.install-qt.outputs.qt-root-dir }}/bin/windeployqt.exe --release --qmldir ${{ github.workspace }}/cpp/qml build/Release/chmax-editor.exe
+
+      - name: Stage portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildRelease = (Resolve-Path 'build/Release').Path
+          New-Item -ItemType Directory -Path 'dist/portable' -Force | Out-Null
+          $portable = (Resolve-Path 'dist/portable').Path
+          New-Item -ItemType Directory -Path (Join-Path $portable 'qml') -Force | Out-Null
+          New-Item -ItemType Directory -Path (Join-Path $portable 'assets') -Force | Out-Null
+          Get-ChildItem -Path $buildRelease -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $portable -Force }
+          Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/qml') 'Main.qml') -Destination (Join-Path $portable 'qml/Main.qml') -Force
+          Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/assets') 'chmax.svg') -Destination (Join-Path $portable 'assets/chmax.svg') -Force
+
+      - name: Install NSIS
+        run: choco install nsis -y
+
+      - name: Build NSIS installer
+        shell: pwsh
+        run: |
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) { $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe' }
+          if (-not (Test-Path $makensis)) { $makensis = Join-Path $env:ChocolateyInstall 'lib/nsis/tools/makensis.exe' }
+          & $makensis installer.nsi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup-x64
+          path: dist/CHMaxEditor-Setup-1.0.0-x64.exe
+
+      - name: Compress portable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $portable = (Resolve-Path 'dist/portable').Path
+          $zipPath = Join-Path (Resolve-Path 'dist').Path "CHMaxEditor-Portable-x64-${{ env.APP_VERSION }}.zip"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($portable, $zipPath)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-x64
+          path: dist/CHMaxEditor-Portable-x64-${{ env.APP_VERSION }}.zip
+
+  build-linux-deb:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        id: install-qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build dpkg-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file
+
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+      - run: cmake --build build
+
+      - name: Package DEB
+        run: |
+          sudo apt-get install -y dpkg-dev
+          cmake --install build --prefix /tmp/chmax-install/usr
+          rm -rf /tmp/chmax-deb && mkdir -p /tmp/chmax-deb/DEBIAN
+          cat > /tmp/chmax-deb/DEBIAN/control <<'EOF'
+          Package: chmax-editor
+          Version: 1.0.0
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Ahmed Moselhi
+          Description: CHMax channel list editor
+          EOF
+          cp -a /tmp/chmax-install/usr/. /tmp/chmax-deb/
+          dpkg-deb -b /tmp/chmax-deb /tmp/chmax-editor_1.0.0_amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb
+          path: /tmp/chmax-editor_1.0.0_amd64.deb
+
+  build-linux-rpm:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        id: install-qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build rpm libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file
+
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+      - run: cmake --build build
+
+      - name: Package RPM
+        run: |
+          sudo apt-get install -y rpm
+          sudo gem install fpm
+          cmake --install build --prefix /tmp/chmax-install/usr
+          fpm -s dir -t rpm -n chmax-editor -v 1.0.0 -p /tmp/chmax-editor-1.0.0-1.x86_64.rpm /tmp/chmax-install/usr
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-rpm
+          path: /tmp/chmax-editor-1.0.0-1.x86_64.rpm
+
+  build-linux-appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        id: install-qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file
+
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+      - run: cmake --build build
+
+      - name: Package AppImage
+        run: |
+          cmake --install build --prefix /tmp/chmax-install/usr
+          wget -O /tmp/linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -O /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/linuxdeploy /tmp/appimagetool
+          /tmp/linuxdeploy --appdir /tmp/chmax-appdir --executable /tmp/chmax-install/usr/bin/chmax-editor --desktop-file /tmp/chmax-install/usr/share/applications/chmax-editor.desktop --icon-file /tmp/chmax-install/usr/share/chmax-editor/assets/chmax.svg
+          /tmp/appimagetool /tmp/chmax-appdir /tmp/CHMaxEditor-1.0.0-x86_64.AppImage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: /tmp/CHMaxEditor-1.0.0-x86_64.AppImage
+
+  release:
+    needs: [build-windows, build-linux-deb, build-linux-rpm, build-linux-appimage]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+          generate_release_notes: true

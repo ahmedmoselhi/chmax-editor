@@ -4,9 +4,9 @@
 #include <QTextStream>
 #include <QDir>
 #include <QRegularExpression>
-#include <QProcess>
 #include <QSet>
 #include <QSettings>
+#include <QFileDialog>
 #include <algorithm>
 
 namespace {
@@ -651,44 +651,30 @@ bool QmlController::exportCsv(const QString& path) {
 }
 
 QString QmlController::openFileDialog() {
-    QStringList cmd = {"zenity", "--file-selection", "--title=Open CHL file", "--file-filter=CHL files (*.chl *.CHL) | *.chl *.CHL", "--file-filter=All files | *"};
-    QProcess p; p.start(cmd[0], cmd.mid(1));
-    if (p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
-        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    cmd = {"kdialog", "--getopenfilename", QDir::homePath(), "CHL files (*.chl *.CHL)|All files (*)"};
-    p.start(cmd[0], cmd.mid(1));
-    if (p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
-        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    return {};
+    const QString filter = QStringLiteral("CHMax (*.chl *.CHL)");
+    return QFileDialog::getOpenFileName(
+        nullptr, QObject::tr("Open CHMax channel list"), QDir::homePath(),
+        filter, nullptr);
 }
 
 QString QmlController::saveFileDialog() {
-    QString start = filePath().isEmpty() ? QDir::homePath() + "/Untitled.chl" : filePath();
-    QStringList cmd = {"zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Save CHL file", "--filename=" + start, "--file-filter=CHL files (*.chl *.CHL) | *.chl *.CHL"};
-    QProcess p; p.start(cmd[0], cmd.mid(1));
-    if (p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
-        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    cmd = {"kdialog", "--getsavefilename", start, "CHL files (*.chl *.CHL)|All files (*)"};
-    p.start(cmd[0], cmd.mid(1));
-    if (p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
-        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    return {};
+    QString start = filePath().isEmpty() ? QDir::homePath() + QStringLiteral("/Untitled.chl") : filePath();
+    QString selectedFilter = QFileInfo(start).fileName();
+    return QFileDialog::getSaveFileName(
+        nullptr, QObject::tr("Save CHMax channel list"), QDir::homePath(),
+        QStringLiteral("CHMax (*.chl *.CHL)"), &selectedFilter);
 }
 
 QString QmlController::exportFileDialog() {
     QString start = filePath();
-    start.replace(QRegularExpression("\\.chl$", QRegularExpression::CaseInsensitiveOption), ".csv");
-    if (start.isEmpty()) start = QDir::homePath() + "/channels.csv";
-    QStringList cmd = {"zenity", "--file-selection", "--save", "--confirm-overwrite", "--title=Export CSV", "--filename=" + start, "--file-filter=CSV files (*.csv) | *.csv"};
-    QProcess p; p.start(cmd[0], cmd.mid(1));
-    if (p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
-        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    cmd = {"kdialog", "--getsavefilename", start, "CSV files (*.csv)|All files (*)"};
-    p.start(cmd[0], cmd.mid(1));
-    if (p.waitForFinished(30000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
-        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
-    return {};
+    start.replace(QRegularExpression(QStringLiteral("\\.chl$"), QRegularExpression::CaseInsensitiveOption), QStringLiteral(".csv"));
+    if (start.isEmpty()) start = QDir::homePath() + QStringLiteral("/channels.csv");
+    QString selectedFilter = QFileInfo(start).fileName();
+    return QFileDialog::getSaveFileName(
+        nullptr, QObject::tr("Export CHMax channel list"), QDir::homePath(),
+        QStringLiteral("CSV files (*.csv)"), &selectedFilter);
 }
+
 QString QmlController::validate() { auto* c = current(); return c && c->doc ? c->doc->validate().join('\n') : QString(); }
 void QmlController::reload() { auto* c = current(); if (c && !c->doc->path.isEmpty()) { QString p = c->doc->path; c->doc = ChlDocument::load(p); rebuild(); } }
 QVariantMap QmlController::t2miSummaryMap() {

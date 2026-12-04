@@ -1,6 +1,6 @@
 #include "qmlcontroller.h"
 
-#include <QGuiApplication>
+#include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -12,10 +12,13 @@
 
 int main(int argc, char* argv[]) {
     qputenv("QML_DISABLE_DISK_CACHE", "1");
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("CHMax"));
     app.setApplicationName(QStringLiteral("CHMax Editor"));
-    app.setWindowIcon(QIcon(QStringLiteral("/home/midoo/chmax-editor/cpp/assets/chmax.svg")));
+    const QString appDir = QCoreApplication::applicationDirPath();
+    QString iconPath = QDir(appDir).filePath(QStringLiteral("../assets/chmax.svg"));
+    if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("../share/chmax-editor/assets/chmax.svg"));
+    app.setWindowIcon(QIcon(iconPath));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -27,11 +30,11 @@ int main(int argc, char* argv[]) {
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("controller"), &controller);
 
-    const QString qmlPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../qml/Main.qml"));
-    QUrl url = QUrl::fromLocalFile(qmlPath);
+    QString qmlPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../qml/Main.qml"));
     if (!QFile::exists(qmlPath)) {
-        url = QUrl::fromLocalFile(QStringLiteral("/home/midoo/chmax-editor/cpp/qml/Main.qml"));
+        qmlPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../share/chmax-editor/qml/Main.qml"));
     }
+    QUrl url = QUrl::fromLocalFile(qmlPath);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     engine.load(url);
