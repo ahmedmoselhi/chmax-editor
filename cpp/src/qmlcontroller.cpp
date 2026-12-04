@@ -892,18 +892,18 @@ void QmlController::sortChannels(const QString& mode) {
             const qlonglong fa = channelFreqSortValue(doc, a);
             const qlonglong fb = channelFreqSortValue(doc, b);
             if (fa != fb) return fa < fb;
-            const QString an = a->string("Name").toCaseFolded();
-            const QString bn = b->string("Name").toCaseFolded();
+            const QString an = a->string("Name").trimmed().toCaseFolded();
+            const QString bn = b->string("Name").trimmed().toCaseFolded();
             if (an != bn) return an < bn;
             return a->integer("SID", 0) < b->integer("SID", 0);
         });
     } else if (mode == QStringLiteral("provider")) {
         std::stable_sort(sorted.begin(), sorted.end(), [](const JObjectPtr& a, const JObjectPtr& b) {
-            const QString ap = a->string("Provider").toCaseFolded();
-            const QString bp = b->string("Provider").toCaseFolded();
+            const QString ap = a->string("Provider").trimmed().toCaseFolded();
+            const QString bp = b->string("Provider").trimmed().toCaseFolded();
             if (ap != bp) return ap < bp;
-            const QString an = a->string("Name").toCaseFolded();
-            const QString bn = b->string("Name").toCaseFolded();
+            const QString an = a->string("Name").trimmed().toCaseFolded();
+            const QString bn = b->string("Name").trimmed().toCaseFolded();
             if (an != bn) return an < bn;
             return a->integer("SID", 0) < b->integer("SID", 0);
         });
@@ -912,12 +912,12 @@ void QmlController::sortChannels(const QString& mode) {
             const qlonglong sa = a->integer("SID", 999999999);
             const qlonglong sb = b->integer("SID", 999999999);
             if (sa != sb) return sa < sb;
-            return a->string("Name").toCaseFolded() < b->string("Name").toCaseFolded();
+            return a->string("Name").trimmed().toCaseFolded() < b->string("Name").trimmed().toCaseFolded();
         });
     } else { // name
         std::stable_sort(sorted.begin(), sorted.end(), [&doc](const JObjectPtr& a, const JObjectPtr& b) {
-            const QString an = a->string("Name").toCaseFolded();
-            const QString bn = b->string("Name").toCaseFolded();
+            const QString an = a->string("Name").trimmed().toCaseFolded();
+            const QString bn = b->string("Name").trimmed().toCaseFolded();
             if (an != bn) return an < bn;
             const qlonglong fa = channelFreqSortValue(doc, a);
             const qlonglong fb = channelFreqSortValue(doc, b);
