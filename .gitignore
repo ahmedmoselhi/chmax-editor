@@ -1,0 +1,12 @@
+# Local build output
+/build/
+/cpp/build/
+
+# Compiled objects and libraries
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe

@@ -71,6 +71,7 @@ ApplicationWindow {
     readonly property color cGradB: t.gradB
 
     readonly property string appVersion: "1.0.0"
+    readonly property real defaultUiScale: 1.2
 
     palette.window: cBg1
     palette.windowText: cText
@@ -155,7 +156,7 @@ ApplicationWindow {
         controller.setUiScale(Math.max(0.8, Math.min(1.6, controller.uiScale + delta)))
     }
 
-    function resetScale() { controller.setUiScale(1.0) }
+    function resetScale() { controller.setUiScale(root.defaultUiScale) }
 
     function formatBytes(bytes) {
         var n = Number(bytes) || 0
@@ -2303,6 +2304,78 @@ ApplicationWindow {
                     Layout.maximumWidth: s(320)
                 }
                 Item { Layout.fillWidth: true }
+                Rectangle { width: 1; height: s(12); color: root.cBorderSoft }
+                RowLayout {
+                    spacing: s(6)
+                    AppIcon { name: "gauge"; size: 12; opacity: 0.55 }
+                    Slider {
+                        id: uiScaleSlider
+                        Layout.preferredWidth: s(96)
+                        Layout.preferredHeight: s(20)
+                        from: 0.8
+                        to: 1.6
+                        stepSize: 0.05
+                        value: controller.uiScale
+                        leftPadding: s(6)
+                        rightPadding: s(6)
+                        topPadding: 0
+                        bottomPadding: 0
+                        onMoved: controller.setUiScale(value)
+                        background: Rectangle {
+                            x: uiScaleSlider.leftPadding
+                            y: (uiScaleSlider.availableHeight - height) / 2
+                            width: uiScaleSlider.availableWidth
+                            height: s(4)
+                            radius: height / 2
+                            color: root.cPanelAlt
+                            Rectangle {
+                                width: uiScaleSlider.visualPosition * parent.width
+                                height: parent.height
+                                radius: height / 2
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: root.cAccent2 }
+                                    GradientStop { position: 1; color: root.cAccent }
+                                }
+                            }
+                        }
+                        handle: Rectangle {
+                            x: uiScaleSlider.leftPadding
+                               + uiScaleSlider.visualPosition * (uiScaleSlider.availableWidth - width)
+                            y: (uiScaleSlider.availableHeight - height) / 2
+                            width: s(13)
+                            height: s(13)
+                            radius: width / 2
+                            color: root.cAccentStrong
+                            border.width: 2
+                            border.color: root.cBg1
+                            scale: uiScaleSlider.pressed ? 1.18 : 1.0
+                            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+                        }
+                        ToolTip.visible: uiScaleSlider.hovered
+                        ToolTip.text: "Interface size — drag to scale the whole UI"
+                        ToolTip.delay: 500
+                    }
+                    Label {
+                        text: Math.round(controller.uiScale * 100) + "%"
+                        color: root.cMuted
+                        font.pixelSize: s(9)
+                        font.bold: true
+                        width: s(32)
+                        horizontalAlignment: Text.AlignRight
+                        MouseArea {
+                            id: scaleResetMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onDoubleClicked: root.resetScale()
+                            ToolTip.visible: containsMouse
+                            ToolTip.text: "Double-click to reset interface size"
+                            ToolTip.delay: 500
+                        }
+                    }
+                }
+                Rectangle { width: 1; height: s(12); color: root.cBorderSoft }
                 AppIcon { name: "file"; size: 12; opacity: 0.5 }
                 Label {
                     text: controller.fileName
