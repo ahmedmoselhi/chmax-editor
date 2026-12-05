@@ -387,6 +387,10 @@ ApplicationWindow {
     }
 
     function selectedTitle() {
+        // Depend on dataRev so the inspector header re-evaluates when the
+        // selection moves between rows (rowDetails is a C++ invokable and
+        // does not create a binding dependency on its own).
+        root.dataRev
         var row = firstSelectedRow()
         if (row < 0) return ""
         var obj = controller.rowDetails(row)
@@ -2850,6 +2854,7 @@ ApplicationWindow {
             if (row >= 0 && (tableView.currentIndex < 0 || !controller.isRowSelected(tableView.currentIndex)))
                 tableView.currentIndex = row
             root.inspectorHidden = false
+            root.dataRev++
             inspectorRepeater.refresh()
         }
         function onTabsChanged() { root.refreshTabs() }
