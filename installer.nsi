@@ -11,22 +11,12 @@ OutFile "dist\CHMaxEditor-Setup-${APP_VERSION}-x64.exe"
 InstallDir "$PROGRAMFILES64\CHMax Editor"
 RequestExecutionLevel admin
 
-!define MUI_ABORTWARNING
-!include "MUI2.nsi"
+# Built-in wizard pages: directory chooser + optional component selection
+Page directory
+Page components
+Page instfiles
 
-!insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_COMPONENTS
-!insertmacro MUI_PAGE_DIRECTORY
-!insertmacro MUI_PAGE_INSTFILES
-!insertmacro MUI_PAGE_FINISH
-
-!insertmacro MUI_UNPAGE_CONFIRM
-!insertmacro MUI_UNPAGE_INSTFILES
-
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-!insertmacro MUI_DESCRIPTION_TEXT ${Main} "Install the CHMax Editor program files."
-!insertmacro MUI_DESCRIPTION_TEXT ${DesktopShortcut} "Create a CHMax Editor shortcut on the desktop."
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
+UninstallPage uninstconfirm
 
 Section "Main" Main
     SetOutPath "$INSTDIR"
