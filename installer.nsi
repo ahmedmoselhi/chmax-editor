@@ -32,7 +32,7 @@ Section "Main" Main
 SectionEnd
 
 Section /o "Desktop Shortcut" DesktopShortcut
-    CreateShortCut "$DESKTOP\CHMax Editor.lnk" "$INSTDIR\chmax-editor.exe" "" "$INSTDIR\chmax-editor.exe" 0 1
+    CreateShortCut "$DESKTOP\CHMax Editor.lnk" "$INSTDIR\chmax-editor.exe" "" "$INSTDIR\chmax-editor.exe" 0 SW_SHOWNORMAL
 SectionEnd
 
 Section Uninstall
