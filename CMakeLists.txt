@@ -50,6 +50,12 @@ install(FILES
 )
 
 install(FILES
+    cpp/assets/chmax.svg
+    DESTINATION share/icons/hicolor/scalable/apps
+    RENAME chmax.svg
+)
+
+install(FILES
     chmax-editor.desktop
     DESTINATION share/applications
 )
