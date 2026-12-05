@@ -207,6 +207,7 @@ jobs:
         uses: softprops/action-gh-release@v3.0.5
         with:
           tag_name: v1.0.0
+          target_commitish: ${{ github.sha }}
           files: |
             dist/*.exe
             dist/*.zip
