@@ -186,7 +186,7 @@ jobs:
           chmod +x /tmp/linuxdeploy /tmp/appimagetool
           /tmp/linuxdeploy --appdir /tmp/chmax-appdir --executable /tmp/chmax-install/usr/bin/chmax-editor --desktop-file /tmp/chmax-install/usr/share/applications/chmax-editor.desktop --icon-file /tmp/chmax-install/usr/share/chmax-editor/assets/chmax.svg
           mkdir -p /tmp/chmax-appdir/usr/share/metainfo
-          cp chmax-editor.appdata.xml /tmp/chmax-appdir/usr/share/metainfo/
+          cp com.github.ahmedmoselhi.CHMaxEditor.metainfo.xml /tmp/chmax-appdir/usr/share/metainfo/
           rsvg-convert -w 256 -h 256 /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.svg -o /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.png
           rm -f /tmp/chmax-appdir/.DirIcon
           cp /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.png /tmp/chmax-appdir/.DirIcon
