@@ -2,18 +2,25 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import "Theme.js" as Theme
 
 ApplicationWindow {
     id: root
     width: 1680
     height: 1020
-    minimumWidth: 1180
-    minimumHeight: 760
+    minimumWidth: 1120
+    minimumHeight: 740
+    visible: true
+    flags: Qt.Window | Qt.FramelessWindowHint
+    color: cBg0
+    title: (controller.fileName.length ? controller.fileName : "Untitled.chl") + " — CHMax Editor"
+
     property bool _geomReady: false
     onWidthChanged: if (_geomReady) saveGeomTimer.restart()
     onHeightChanged: if (_geomReady) saveGeomTimer.restart()
     onXChanged: if (_geomReady) saveGeomTimer.restart()
     onYChanged: if (_geomReady) saveGeomTimer.restart()
+
     Component.onCompleted: {
         if (controller.windowWidth > 0) root.width = controller.windowWidth
         if (controller.windowHeight > 0) root.height = controller.windowHeight
@@ -21,6 +28,10 @@ ApplicationWindow {
         root.y = controller.windowY
         if (controller.windowMaximized) showMaximized()
         _geomReady = true
+        root.refreshCategories()
+        root.refreshStats()
+        root.refreshTabs()
+        root.colLabels = controller.columnLabels()
     }
 
     Timer {
@@ -29,54 +40,153 @@ ApplicationWindow {
         onTriggered: controller.saveWindowGeometry(root.x, root.y, root.width, root.height, root.windowMaximized)
     }
     onVisibilityChanged: if (_geomReady) saveGeomTimer.restart()
-    visible: true
-    // The app draws its own title / close bar so every surface follows the
-    // same palette, typography and button language as the rest of the UI.
-    flags: Qt.Window | Qt.FramelessWindowHint
-    color: cBg0
-    title: (controller.fileName.length ? controller.fileName : "Untitled.chl") + " — CHMax Studio"
 
-    // ── Theme tokens ───────────────────────────────────────────────
+    // ── Theme tokens ──────────────────────────────────────────────────
     property bool darkMode: controller.dark
     property real ui: controller.uiScale
+    readonly property var t: Theme.palette(darkMode)
     function s(v) { return Math.max(1, Math.round(v * ui)) }
+    function a(color, alpha) { return Qt.rgba(color.r, color.g, color.b, alpha) }
 
-    readonly property color cBg0: darkMode ? "#0b1018" : "#eef3f9"
-    readonly property color cBg1: darkMode ? "#121a26" : "#f7fbff"
-    readonly property color cPanel: darkMode ? "#151f2d" : "#ffffff"
-    readonly property color cPanelAlt: darkMode ? "#1a2636" : "#f4f8fc"
-    readonly property color cGlass: darkMode ? "#22ffffff" : "#18ffffff"
-    readonly property color cBorder: darkMode ? "#263449" : "#d8e2ee"
-    readonly property color cBorderSoft: darkMode ? "#1d293b" : "#e6edf5"
-    readonly property color cText: darkMode ? "#eef4ff" : "#182230"
-    readonly property color cMuted: darkMode ? "#94a7bf" : "#607386"
-    readonly property color cAccent: darkMode ? "#5cc8ff" : "#0a84ff"
-    readonly property color cAccent2: darkMode ? "#7c5cff" : "#5e5ce6"
-    readonly property color cGood: darkMode ? "#34d399" : "#16a34a"
-    readonly property color cWarn: darkMode ? "#fbbf24" : "#d97706"
-    readonly property color cDanger: darkMode ? "#fb7185" : "#e11d48"
-    readonly property color cSelected: darkMode ? "#264766" : "#dceeff"
-    readonly property color cHover: darkMode ? "#1d2d40" : "#edf5ff"
-    readonly property color cShadow: darkMode ? "#40000000" : "#18000000"
+    readonly property color cBg0: t.bg0
+    readonly property color cBg1: t.bg1
+    readonly property color cSidebar: t.sidebar
+    readonly property color cPanel: t.panel
+    readonly property color cPanelAlt: t.panelAlt
+    readonly property color cPanelHigh: t.panelHigh
+    readonly property color cBorder: t.border
+    readonly property color cBorderSoft: t.borderSoft
+    readonly property color cText: t.text
+    readonly property color cMuted: t.muted
+    readonly property color cDim: t.dim
+    readonly property color cAccent: t.accent
+    readonly property color cAccentStrong: t.accentStrong
+    readonly property color cAccent2: t.accent2
+    readonly property color cGood: t.good
+    readonly property color cWarn: t.warn
+    readonly property color cDanger: t.danger
+    readonly property color cSelected: t.selected
+    readonly property color cHover: t.hover
+    readonly property color cGradA: t.gradA
+    readonly property color cGradB: t.gradB
 
+    readonly property string appVersion: "1.0.0"
+
+    palette.window: cBg1
+    palette.windowText: cText
+    palette.base: cPanelAlt
+    palette.alternateBase: cPanel
+    palette.text: cText
+    palette.button: cPanelAlt
+    palette.buttonText: cText
+    palette.brightText: "#ffffff"
+    palette.highlight: cAccent
+    palette.highlightedText: "#ffffff"
+    palette.toolTipBase: cPanelHigh
+    palette.toolTipText: cText
+    palette.placeholderText: cDim
+    palette.mid: cBorder
+    palette.midlight: cBorder
+    palette.dark: cBorder
+    palette.light: cBorderSoft
+    palette.shadow: "#000000"
+
+    font.pixelSize: s(12)
+
+    // ── Icon assets ───────────────────────────────────────────────────
+    // Every glyph is a PNG asset generated by tools/generate_icons.py.  QML
+    // only ever resolves a name; no icon markup lives in C++ or in the UI.
+    function iconSrc(name, tone) {
+        if (!name || name.length === 0) return ""
+        var folder = darkMode ? "dark" : "light"
+        if (tone === "accent") folder = darkMode ? "dark-accent" : "light-accent"
+        else if (tone === "white") folder = "white"
+        return "assets/icons/" + folder + "/" + name + ".png"
+    }
+
+    // ── Statistics ────────────────────────────────────────────────────
+    property var stats: ({})
+    property var categoryModel: []
+    property string categoryLabel: ""
+    property bool inspectorHidden: false
+    readonly property int totalCount: controller.totalCount
+    readonly property int visibleCount: controller.visibleCount
+
+    function stat(key) {
+        var v = root.stats ? root.stats[key] : undefined
+        return v === undefined || v === null ? 0 : Number(v)
+    }
+
+    function refreshStats() {
+        root.stats = controller.stats()
+    }
+
+    function refreshCategories() {
+        var all = controller.categories()
+        var out = []
+        var label = ""
+        for (var i = 0; i < all.length; i++) {
+            if (all[i].key === controller.category) label = all[i].label
+            if (i > 0) out.push(all[i])
+        }
+        if (label === "" && all.length > 0) label = all[0].label
+        root.categoryModel = out
+        root.categoryLabel = label
+    }
+
+    function refreshTabs() {
+        tabsRepeater.model = controller.tabs()
+    }
+
+    function modeName() {
+        return controller.mode === 0 ? "Channels" : controller.mode === 1 ? "Transponders" : "Favourites"
+    }
+
+    function selectMode(m) {
+        if (controller.mode === m) {
+            var key = m === 0 ? "all" : m === 1 ? "tps" : "favall"
+            controller.setCategory(key)
+        } else {
+            controller.setMode(m)
+        }
+    }
+
+    function bumpScale(delta) {
+        controller.setUiScale(Math.max(0.8, Math.min(1.6, controller.uiScale + delta)))
+    }
+
+    function resetScale() { controller.setUiScale(1.0) }
+
+    function formatBytes(bytes) {
+        var n = Number(bytes) || 0
+        if (n < 1024) return n + " B"
+        var units = ["KB", "MB", "GB", "TB"]
+        var i = -1
+        do { n /= 1024; i++ } while (n >= 1024 && i < units.length - 1)
+        return (n >= 10 ? Math.round(n) : n.toFixed(1)) + " " + units[i]
+    }
+
+    // ── Column sizing ─────────────────────────────────────────────────
+    // Shared by the header and every row so resizing keeps them aligned.
+    // Explicit widths are stored per editor mode, so Channels, Transponders
+    // and Favourites each remember their own table layout.
     property int editRow: -1
     property var editObj: ({})
     property var colWidths: ({})
     property var colLabels: controller.columnLabels()
     property int dataRev: 0
     property bool windowMaximized: visibility === Window.Maximized
-    readonly property real tableAvailableWidth: tableView.width > 0 ? tableView.width : Math.max(s(640), root.width - s(340))
-    readonly property real tableContentWidth: root.colsTotalWidth(root.colLabels, root.tableAvailableWidth)
+    readonly property real rowIconWidth: s(44)
+    readonly property real tableAvailableWidth: tableView.width > 0
+        ? Math.max(s(420), tableView.width - rowIconWidth)
+        : Math.max(s(640), root.width - s(420))
+    readonly property real tableContentWidth: rowIconWidth + root.colsTotalWidth(root.colLabels, root.tableAvailableWidth)
 
     function toggleMaximize() {
         if (windowMaximized) showNormal()
         else showMaximized()
     }
 
-    // ── Column sizing ──────────────────────────────────────────────
-    // Shared by the header and every row so resizing keeps them aligned.
-    // Explicit widths are stored per editor mode, so Channels, Transponders
-    // and Favourites each remember their own table layout.
     function colKey(index) { return String(controller.mode) + ":" + index }
 
     function columnWeight(label) {
@@ -88,7 +198,7 @@ ApplicationWindow {
         if (l.indexOf("pol") !== -1) return 0.5
         if (l.indexOf("sr") !== -1 || l.indexOf("symbol") !== -1) return 0.8
         if (l.indexOf("type") !== -1) return 0.7
-        if (l.indexOf("cas") !== -1) return 0.8
+        if (l.indexOf("cas") !== -1 || l.indexOf("ca") !== -1) return 0.7
         if (l.indexOf("nid") !== -1 || l.indexOf("tid") !== -1) return 0.8
         if (l.indexOf("sid") !== -1 || l.indexOf("pmt") !== -1) return 0.8
         if (l.indexOf("index") !== -1) return 0.6
@@ -132,6 +242,43 @@ ApplicationWindow {
         return v === undefined || v === null ? "" : String(v)
     }
 
+    function cellByLabel(row, label) {
+        for (var i = 0; i < root.colLabels.length; i++) {
+            if (root.colLabels[i] === label) return root.cell(row, i)
+        }
+        return ""
+    }
+
+    function centeredColumn(index) {
+        var l = String(root.colLabels[index] || "").toLowerCase()
+        return ["#", "type", "pol", "sr", "sid", "index", "tp", "band", "ca", "lock", "skip", "hide", "channels", "angle"].indexOf(l) !== -1
+    }
+
+    function primaryColumn(index) {
+        var l = String(root.colLabels[index] || "").toLowerCase()
+        return l === "name" || l === "frequency" || l === "satellite"
+    }
+
+    function rowIcon(row) {
+        if (controller.mode === 2) return "favourites"
+        if (controller.mode === 1) return "satellite"
+        var type = root.cellByLabel(row, "Type")
+        if (String(type).toLowerCase().indexOf("radio") !== -1) return "radio"
+        var ca = String(root.cellByLabel(row, "CA")).trim()
+        if (ca.length > 0 && ca !== "0" && ca.toLowerCase() !== "none" && ca !== "—") return "lock"
+        var t2mi = String(root.cellByLabel(row, "T2-MI")).trim()
+        if (t2mi.length > 0 && t2mi !== "—" && t2mi.toLowerCase() !== "no") return "broadcast"
+        return "channels"
+    }
+
+    function rowTint(row) {
+        var icon = root.rowIcon(row)
+        if (icon === "lock") return root.cWarn
+        if (icon === "favourites") return root.cWarn
+        if (icon === "broadcast" || icon === "radio") return root.cAccent2
+        return root.cAccent
+    }
+
     function setColW(index, w) {
         var cw = Object.assign({}, colWidths)
         cw[colKey(index)] = Math.max(s(48), w)
@@ -144,9 +291,7 @@ ApplicationWindow {
         colWidths = cw
     }
 
-    // Preferred field order for the generic editor.  Fields not listed keep
-    // their original object order after the known ones.  Internal type markers
-    // are hidden (implied by the editor mode); everything else stays editable.
+    // ── Editing helpers ───────────────────────────────────────────────
     function orderedEditKeys(obj) {
         var keys = Object.keys(obj || {})
         var skip = { "Type": true, "type": true }
@@ -241,30 +386,19 @@ ApplicationWindow {
         t2miDialog.open()
     }
 
-    // ── Background ─────────────────────────────────────────────────
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: darkMode ? "#0a0f17" : "#eaf2fb" }
-            GradientStop { position: 0.45; color: darkMode ? "#0e1621" : "#f3f8fd" }
-            GradientStop { position: 1.0; color: darkMode ? "#111b29" : "#e8f0f8" }
+    function selectedTitle() {
+        var row = firstSelectedRow()
+        if (row < 0) return ""
+        var obj = controller.rowDetails(row)
+        var keys = ["Name", "Satellite", "Freq", "Frequency", "Provider", "Index"]
+        for (var i = 0; i < keys.length; i++) {
+            if (obj[keys[i]] !== undefined && String(obj[keys[i]]).length > 0)
+                return String(obj[keys[i]])
         }
-    }
-    // Ambient accent blobs
-    Rectangle {
-        width: parent.width * 0.35; height: width; radius: width/2
-        x: parent.width * 0.55; y: -height * 0.35
-        color: darkMode ? "#1a5cc8ff" : "#140a84ff"
-        opacity: 0.8
-        Behavior on opacity { NumberAnimation { duration: 600 } }
-    }
-    Rectangle {
-        width: parent.width * 0.25; height: width; radius: width/2
-        x: -width * 0.2; y: parent.height * 0.55
-        color: darkMode ? "#147c5cff" : "#105e5ce6"
+        return "Selection"
     }
 
-    // ── File dialogs / menus / edit dialogs ────────────────────────
+    // ── File dialogs ──────────────────────────────────────────────────
     function openWithSystemDialog() {
         var p = controller.openFileDialog()
         if (p && p.length > 0) controller.openFile(p)
@@ -277,445 +411,155 @@ ApplicationWindow {
         var p = controller.exportFileDialog()
         if (p && p.length > 0) controller.exportCsv(p)
     }
-    // Fallback invisible placeholders for shortcut refs
     Item { id: openDialog; function open() { root.openWithSystemDialog() } }
     Item { id: saveAsDialog; function open() { root.saveAsWithSystemDialog() } }
     Item { id: exportDialog; function open() { root.exportWithSystemDialog() } }
 
-    Menu {
-        id: addMenu
-        MenuItem { text: "📡  Add Satellite"; onTriggered: satDialog.openNew() }
-        MenuItem { text: "📶  Add Transponder"; onTriggered: tpDialog.openNew() }
-        MenuItem { text: "📺  Add Channel"; onTriggered: chDialog.openNew() }
-        MenuItem { text: "⭐  Add Favourite"; onTriggered: controller.addFavorite() }
-    }
-
-    Menu {
-        id: rowMenu
-        MenuItem { text: "Edit"; onTriggered: root.openEdit() }
-        MenuItem { text: "Duplicate"; onTriggered: controller.duplicateSelection() }
-        MenuItem { text: "Delete"; onTriggered: controller.deleteSelection() }
-        MenuSeparator {}
-        MenuItem { text: "Multistream…"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
-        MenuItem { text: "T2-MI…"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
-        MenuSeparator {}
-        MenuItem { text: "Move Up"; onTriggered: controller.moveSelection(-1) }
-        MenuItem { text: "Move Down"; onTriggered: controller.moveSelection(1) }
-    }
-
-    Menu {
-        id: paramsMenu
-        MenuItem { text: "Multistream Parameters…"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
-        MenuItem { text: "T2-MI Parameters…"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
-    }
-
-    Menu {
-        id: satMenu
-        MenuItem { text: "Move satellite up"; enabled: categoryList.canMoveSatellite(); onTriggered: controller.moveSatellite(categoryList.selectedSatelliteIndex(), -1) }
-        MenuItem { text: "Move satellite down"; enabled: categoryList.canMoveSatellite(); onTriggered: controller.moveSatellite(categoryList.selectedSatelliteIndex(), 1) }
-        MenuSeparator {}
-        MenuItem { text: "Sort satellites alphabetically"; onTriggered: controller.sortSatellites("name") }
-        MenuItem { text: "Sort satellites by orbital position"; onTriggered: controller.sortSatellites("position") }
-    }
-
-    Menu {
-        id: fileMenu
-        MenuItem { text: "Open…"; onTriggered: root.openWithSystemDialog() }
-        MenuItem { text: "Save"; onTriggered: controller.filePath ? controller.saveFile("") : saveAsDialog.open() }
-        MenuItem { text: "Save As…"; onTriggered: root.saveAsWithSystemDialog() }
-        MenuSeparator {}
-        MenuItem { text: "Export CSV…"; onTriggered: exportDialog.open() }
-        MenuItem { text: "Reload"; onTriggered: controller.reload() }
-        MenuSeparator {}
-        MenuItem { text: "Close"; onTriggered: root.close() }
-    }
-    Menu {
-        id: editMenu
-        MenuItem { text: "Undo"; enabled: controller.canUndo; onTriggered: controller.undo() }
-        MenuItem { text: "Redo"; enabled: controller.canRedo; onTriggered: controller.redo() }
-        MenuSeparator {}
-        MenuItem { text: "Add Satellite"; onTriggered: satDialog.openNew() }
-        MenuItem { text: "Add Transponder"; onTriggered: tpDialog.openNew() }
-        MenuItem { text: "Add Channel"; onTriggered: chDialog.openNew() }
-        MenuSeparator {}
-        MenuItem { text: "Delete Selection"; enabled: controller.hasSelection; onTriggered: controller.deleteSelection() }
-        MenuItem { text: "Duplicate Selection"; enabled: controller.hasSelection; onTriggered: controller.duplicateSelection() }
-        MenuSeparator {}
-        Menu { title: "Sort Channels"
-            enabled: controller.mode === 0
-            MenuItem { text: "By Name"; onTriggered: controller.sortChannels("name") }
-            MenuItem { text: "By Frequency"; onTriggered: controller.sortChannels("frequency") }
-            MenuItem { text: "By Provider"; onTriggered: controller.sortChannels("provider") }
-            MenuItem { text: "By SID"; onTriggered: controller.sortChannels("sid") }
-        }
-    }
-    Menu {
-        id: viewMenu
-        MenuItem { text: "Channels"; onTriggered: controller.setMode(0) }
-        MenuItem { text: "Transponders"; onTriggered: controller.setMode(1) }
-        MenuItem { text: "Favourites"; onTriggered: controller.setMode(2) }
-        MenuSeparator {}
-        MenuItem { text: "Toggle Theme"; onTriggered: controller.dark = !controller.dark }
-    }
-    Menu {
-        id: toolsMenu
-        MenuItem { text: "Validate"; onTriggered: { validateDialog.text = controller.validate(); validateDialog.open() } }
-        MenuItem { text: "Renumber"; onTriggered: controller.renumber() }
-        MenuSeparator {}
-        MenuItem { text: "Multistream Parameters…"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
-        MenuItem { text: "T2-MI Parameters…"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
-    }
-
-    Menu {
-        id: sortChannelsMenu
-        MenuItem { text: "Sort by Name"; onTriggered: controller.sortChannels("name") }
-        MenuItem { text: "Sort by Frequency"; onTriggered: controller.sortChannels("frequency") }
-        MenuItem { text: "Sort by Provider"; onTriggered: controller.sortChannels("provider") }
-        MenuItem { text: "Sort by SID"; onTriggered: controller.sortChannels("sid") }
-    }
-
-    // ── Reusable dialog chrome (same title/close bar as the app) ──
-    component DialogActionButton: Rectangle {
-        id: dab
-        property string text: ""
-        property bool primary: false
-        signal clicked()
-        implicitWidth: Math.max(s(92), dabLabel.implicitWidth + s(28))
-        implicitHeight: s(34)
-        radius: s(9)
-        color: dabMa.pressed ? (primary ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.32) : root.cSelected)
-               : dabMa.containsMouse ? (primary ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.24) : root.cHover)
-               : (primary ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.18) : root.cPanelAlt)
-        border.color: primary ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.45) : root.cBorderSoft
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Label { id: dabLabel; anchors.centerIn: parent; text: dab.text; color: primary ? root.cAccent : root.cText; font.pixelSize: s(12); font.bold: primary }
-        MouseArea { id: dabMa; anchors.fill: parent; hoverEnabled: true; onClicked: dab.clicked() }
-    }
-
-    component GlassDialog: Dialog {
-        id: glassDialog
-        modal: true
-        anchors.centerIn: Overlay.overlay
-        padding: s(18)
-        background: Rectangle {
-            radius: s(16); color: root.cPanel; border.color: root.cBorder
-            Rectangle { anchors.fill: parent; radius: parent.radius; color: root.cGlass }
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: s(2); radius: 2
-                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position:0; color: root.cAccent } GradientStop { position:1; color: root.cAccent2 } } }
-        }
-        header: Rectangle {
-            implicitHeight: s(48); color: "transparent"
-            Label {
-                anchors.left: parent.left; anchors.leftMargin: s(18); anchors.verticalCenter: parent.verticalCenter
-                text: glassDialog.title; color: root.cText; font.pixelSize: s(15); font.bold: true
-            }
-            Rectangle {
-                id: dialogClose
-                width: s(28); height: s(28); radius: s(8)
-                anchors.right: parent.right; anchors.rightMargin: s(12); anchors.verticalCenter: parent.verticalCenter
-                color: dialogCloseMa.pressed ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.22)
-                       : dialogCloseMa.containsMouse ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.14) : "transparent"
-                Label { anchors.centerIn: parent; text: "✕"; color: dialogCloseMa.containsMouse ? root.cDanger : root.cMuted; font.pixelSize: s(12); font.bold: true }
-                MouseArea { id: dialogCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: glassDialog.close() }
-            }
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
-        }
-        footer: Rectangle {
-            implicitHeight: s(58); color: "transparent"
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
-            Row {
-                anchors.right: parent.right; anchors.rightMargin: s(16); anchors.verticalCenter: parent.verticalCenter; spacing: s(8)
-                DialogActionButton {
-                    visible: (glassDialog.standardButtons & Dialog.Cancel) === Dialog.Cancel
-                    text: "Cancel"
-                    onClicked: glassDialog.reject()
-                }
-                DialogActionButton {
-                    visible: (glassDialog.standardButtons & Dialog.Ok) === Dialog.Ok
-                    text: "OK"; primary: true
-                    onClicked: glassDialog.accept()
-                }
-            }
+    // ── Shared components ─────────────────────────────────────────────
+    component AppIcon: Item {
+        id: icon
+        property string name: ""
+        property string tone: ""
+        // Size in logical units; implicitWidth/Height let the icon keep its
+        // intended size inside RowLayout/GridLayout, which ignore width/height.
+        property int size: 16
+        implicitWidth: root.s(icon.size)
+        implicitHeight: root.s(icon.size)
+        width: implicitWidth
+        height: implicitHeight
+        Image {
+            anchors.fill: parent
+            source: root.iconSrc(icon.name, icon.tone)
+            sourceSize.width: 64
+            sourceSize.height: 64
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
+            opacity: icon.enabled ? 1.0 : 0.4
         }
     }
 
-    GlassDialog {
-        id: validateDialog
-        property string text: ""
-        title: "Validation"
-        standardButtons: Dialog.Ok
-        width: Math.min(root.width * 0.7, 720)
-        contentItem: ScrollView { implicitHeight: 320; TextArea { text: validateDialog.text; readOnly: true; wrapMode: Text.Wrap; color: root.cText; background: Rectangle { color: root.cPanelAlt; radius: s(8) } } }
-    }
-
-    // ── Edit dialogs (compact modern) ──────────────────────────────
-    GlassDialog {
-        id: editDialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        width: Math.min(root.width * 0.72, 960)
-        title: controller.mode === 0 ? "Edit Channel" : controller.mode === 1 ? "Edit Transponder" : "Edit Favourite"
-        onAccepted: root.applyEdit()
-        property var editKeys: []
-        onOpened: { editKeys = root.orderedEditKeys(root.editObj || {}); editLoader.active = true }
-        onClosed: { editLoader.active = false; editKeys = [] }
-        contentItem: ColumnLayout {
-            spacing: s(10)
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: controller.mode === 0 ? "Edit channel parameters. Type fields are managed by the editor."
-                     : controller.mode === 1 ? "Edit transponder parameters (frequency, symbol rate, FEC, polarisation, multistream)."
-                     : "Edit favourite list details."
-                color: root.cMuted; font.pixelSize: s(11)
-            }
-            Loader {
-                id: editLoader
-                Layout.fillWidth: true
-                active: false
-                sourceComponent: ScrollView {
-                    implicitWidth: Math.min(root.width * 0.68, 920)
-                    implicitHeight: Math.min(root.height * 0.72, 640)
-                    clip: true
-                    contentWidth: availableWidth
-                    GridLayout {
-                        width: Math.max(parent.width - s(24), s(600))
-                        columns: 2
-                        columnSpacing: s(18)
-                        rowSpacing: s(12)
-                        Repeater {
-                            model: editDialog.editKeys
-                            delegate: RowLayout {
-                                Layout.fillWidth: true
-                                spacing: s(10)
-                                property string k: modelData
-                                Label {
-                                    text: k
-                                    color: root.cMuted
-                                    Layout.preferredWidth: s(180)
-                                    font.pixelSize: s(12)
-                                    font.bold: ["Freq","SR","Pol","FEC","plsNumber","msTp","msIsid","tsnTp","tsnId","t2miPg","t2miPlpId","t2miPayloadPid","Name"].indexOf(k) !== -1
-                                    elide: Text.ElideRight
-                                }
-                                TextField {
-                                    Layout.fillWidth: true
-                                    text: String((root.editObj || {})[k] ?? "")
-                                    onTextEdited: { var o = Object.assign({}, root.editObj); o[k] = text; root.editObj = o }
-                                    color: root.cText; font.pixelSize: s(12)
-                                    selectByMouse: true
-                                    background: Rectangle { radius: s(8); color: root.cPanelAlt; border.color: parent.activeFocus ? root.cAccent : root.cBorderSoft }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    GlassDialog {
-        id: satDialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        property bool isNew: true
-        property string name: ""; property string angle: ""; property string band: "KU"
-        title: isNew ? "Add Satellite" : "Edit Satellite"
-        width: Math.min(root.width * 0.5, 560)
-        function openNew() { isNew = true; name = ""; angle = ""; band = "KU"; open() }
-        onAccepted: {
-            var obj = {"Name": name, "SatAngle": angle, "Band": band}
-            controller.addSatellite()
-        }
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Name"; color: root.cMuted } TextField { Layout.fillWidth: true; text: satDialog.name; onTextEdited: satDialog.name=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "Orbital angle"; color: root.cMuted } TextField { Layout.fillWidth: true; text: satDialog.angle; onTextEdited: satDialog.angle=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "Band"; color: root.cMuted } ComboBox { Layout.fillWidth: true; model: ["KU","C","Ka","unknown"]; editable: true; currentIndex: Math.max(0, model.indexOf(satDialog.band)); onAccepted: satDialog.band=currentText; onActivated: satDialog.band=currentText }
-            Label { Layout.columnSpan: 2; text: "Angle stored as receiver expects (e.g. 3300 = 33.0°E)."; color: root.cMuted; font.pixelSize: s(11); wrapMode: Text.Wrap; Layout.fillWidth: true }
-        }
-    }
-
-    GlassDialog {
-        id: tpDialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        property bool isNew: true
-        property var satModel: []
-        property int satIndex: 0
-        property string freq: ""; property string sr: ""; property string pol: "H"; property string fec: "Auto"
-        title: isNew ? "Add Transponder" : "Edit Transponder"
-        width: Math.min(root.width * 0.55, 640)
-        function openNew() { satModel = controller.satellites(); isNew = true; freq=""; sr=""; pol="H"; fec="Auto"; satIndex = satModel.length ? satModel[0].index : 0; open() }
-        onAccepted: { controller.addTransponder() }
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Satellite"; color: root.cMuted }
-            ComboBox { Layout.fillWidth: true; model: tpDialog.satModel.map(function(s){return "#"+s.index+" - "+s.name}); currentIndex: { for(var i=0;i<tpDialog.satModel.length;i++) if(tpDialog.satModel[i].index==tpDialog.satIndex) return i; return 0 } onActivated: if(tpDialog.satModel[currentIndex]) tpDialog.satIndex = tpDialog.satModel[currentIndex].index }
-            Label { text: "Frequency"; color: root.cMuted } TextField { Layout.fillWidth: true; text: tpDialog.freq; onTextEdited: tpDialog.freq=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "Symbol rate"; color: root.cMuted } TextField { Layout.fillWidth: true; text: tpDialog.sr; onTextEdited: tpDialog.sr=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "Polarization"; color: root.cMuted } ComboBox { Layout.fillWidth: true; model: ["H","V","L","R"]; currentIndex: Math.max(0, model.indexOf(tpDialog.pol)); onActivated: tpDialog.pol=currentText }
-            Label { text: "FEC"; color: root.cMuted } TextField { Layout.fillWidth: true; text: tpDialog.fec; onTextEdited: tpDialog.fec=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-        }
-    }
-
-    GlassDialog {
-        id: chDialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        property bool isNew: true
-        property var tpModel: []
-        property int tpIndex: 0
-        property string name: ""; property string serviceType: "1"; property string sid: ""; property string pmt: ""
-        title: isNew ? "Add Channel" : "Edit Channel"
-        width: Math.min(root.width * 0.58, 680)
-        function openNew() { tpModel = controller.allTransponders(); isNew = true; name=""; serviceType="1"; sid=""; pmt=""; tpIndex = tpModel.length ? tpModel[0].index : 0; open() }
-        onAccepted: { controller.addChannel() }
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Transponder"; color: root.cMuted }
-            ComboBox { Layout.fillWidth: true; model: chDialog.tpModel.map(function(t){return "#"+t.index+" - "+t.label}); currentIndex: { for(var i=0;i<chDialog.tpModel.length;i++) if(chDialog.tpModel[i].index==chDialog.tpIndex) return i; return 0 } onActivated: if(chDialog.tpModel[currentIndex]) chDialog.tpIndex = chDialog.tpModel[currentIndex].index }
-            Label { text: "Name"; color: root.cMuted } TextField { Layout.fillWidth: true; text: chDialog.name; onTextEdited: chDialog.name=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "Service type"; color: root.cMuted } TextField { Layout.fillWidth: true; text: chDialog.serviceType; onTextEdited: chDialog.serviceType=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "SID"; color: root.cMuted } TextField { Layout.fillWidth: true; text: chDialog.sid; onTextEdited: chDialog.sid=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            Label { text: "PMT PID"; color: root.cMuted } TextField { Layout.fillWidth: true; text: chDialog.pmt; onTextEdited: chDialog.pmt=text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-        }
-    }
-
-    GlassDialog {
-        id: msDialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        property int tpIndex: -1
-        property string pls: "262142"
-        property string msTp: "0"
-        property string msIsid: "0"
-        property string tsnTp: "0"
-        property string tsnId: "0"
-        title: "Multistream Parameters — TP #" + tpIndex
-        width: Math.min(root.width * 0.52, 600)
-        onAccepted: controller.setMultistream(tpIndex,
-            parseInt(pls || "0"), parseInt(msTp || "0"), parseInt(msIsid || "0"),
-            parseInt(tsnTp || "0"), parseInt(tsnId || "0"))
-        contentItem: ColumnLayout {
-            spacing: s(10)
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-                Label { text: "PLS number"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: msDialog.pls; onTextEdited: msDialog.pls = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-                Label { text: "MS TP"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: msDialog.msTp; onTextEdited: msDialog.msTp = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-                Label { text: "MS ISID"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: msDialog.msIsid; onTextEdited: msDialog.msIsid = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-                Label { text: "TSN TP"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: msDialog.tsnTp; onTextEdited: msDialog.tsnTp = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-                Label { text: "TSN ID"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: msDialog.tsnId; onTextEdited: msDialog.tsnId = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            }
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: "Defaults are PLS 262142 and 0 for every MS/TSN field. These map directly to the receiver's plsNumber, msTp, msIsid, tsnTp and tsnId keys."
-                color: root.cMuted; font.pixelSize: s(11)
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
-                Label {
-                    text: "Reset to defaults"
-                    color: resetMa.containsMouse ? root.cAccent : root.cMuted
-                    font.pixelSize: s(11); font.underline: resetMa.containsMouse
-                    MouseArea { id: resetMa; anchors.fill: parent; anchors.margins: -s(4); hoverEnabled: true
-                        onClicked: { msDialog.pls = "262142"; msDialog.msTp = "0"; msDialog.msIsid = "0"; msDialog.tsnTp = "0"; msDialog.tsnId = "0" }
-                    }
-                }
-            }
-        }
-    }
-
-    GlassDialog {
-        id: t2miDialog
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        property int tpIndex: -1
-        property bool fromChannel: false
-        property bool enable: false
-        property bool applyAll: true
-        property string pg: "0"
-        property string plp: "0"
-        property string pid: "4096"
-        title: "T2-MI Parameters — TP #" + tpIndex
-        width: Math.min(root.width * 0.5, 560)
-        onAccepted: controller.setT2mi(tpIndex, parseInt(pg || "0"), parseInt(plp || "0"),
-                                        parseInt(pid || "0"), enable, applyAll)
-        contentItem: ColumnLayout {
-            spacing: s(10)
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-                Label { text: "Enable T2-MI"; color: root.cMuted }
-                CheckBox { checked: t2miDialog.enable; onToggled: t2miDialog.enable = checked }
-                Label { text: "PG (program)"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: t2miDialog.pg; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pg = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-                Label { text: "PLP"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: t2miDialog.plp; enabled: t2miDialog.enable; onTextEdited: t2miDialog.plp = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-                Label { text: "Payload PID"; color: root.cMuted }
-                TextField { Layout.fillWidth: true; text: t2miDialog.pid; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pid = text; color: root.cText; background: Rectangle { radius:s(8); color:root.cPanelAlt; border.color: parent.activeFocus?root.cAccent:root.cBorderSoft } }
-            }
-            CheckBox {
-                text: "Apply to every channel on this transponder"
-                checked: t2miDialog.applyAll
-                enabled: controller.mode === 0
-                onToggled: t2miDialog.applyAll = checked
-            }
-            Label {
-                Layout.fillWidth: true; wrapMode: Text.Wrap
-                text: "Stored in each channel as t2miPg, t2miPlpId and t2miPayloadPid. Disabling clears all three values, matching the CHMax list format."
-                color: root.cMuted; font.pixelSize: s(11)
-            }
-        }
-    }
-
-    // ── Reusable UI components ──────────────────────────────────────
-    component GlassPanel: Rectangle {
-        property real pad: s(12)
-        radius: s(14)
-        color: root.cPanel
-        border.color: root.cBorder
-        border.width: 1
-        Rectangle { anchors.fill: parent; radius: parent.radius; gradient: Gradient { GradientStop { position:0; color: root.cGlass } GradientStop { position:1; color:"transparent" } } }
-    }
-
-    component IconBtn: Rectangle {
+    component IconButton: Rectangle {
         id: iconBtn
         property string icon: ""
         property string tip: ""
         property bool active: false
         property bool danger: false
+        property int iconSize: 17
         signal clicked()
-        width: s(34); height: s(34); radius: s(10)
-        color: !enabled ? "transparent" : (iconBtnMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.22) : iconBtnMa.containsMouse ? root.cHover : active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.14) : "transparent")
-        border.color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.35) : "transparent"
+        width: s(34); height: s(34); radius: s(9)
+        color: !enabled ? "transparent"
+             : iconBtnMa.pressed ? root.a(iconBtn.danger ? root.cDanger : root.cAccent, 0.22)
+             : iconBtnMa.containsMouse ? (iconBtn.danger ? root.a(root.cDanger, 0.14) : root.cHover)
+             : iconBtn.active ? root.a(root.cAccent, 0.14) : "transparent"
+        border.width: iconBtn.active ? 1 : 0
+        border.color: root.a(root.cAccent, 0.35)
         scale: iconBtnMa.pressed ? 0.94 : 1.0
-        Behavior on color { ColorAnimation { duration: 140 } }
-        Behavior on scale { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
-        opacity: enabled ? 1 : 0.38
-        Label { anchors.centerIn: parent; text: iconBtn.icon; font.pixelSize: s(15); color: danger ? root.cDanger : active ? root.cAccent : root.cText }
-        MouseArea { id: iconBtnMa; anchors.fill: parent; hoverEnabled: true; onClicked: iconBtn.clicked() }
-        ToolTip.visible: iconBtnMa.containsMouse && tip.length > 0
-        ToolTip.text: tip
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+        AppIcon {
+            anchors.centerIn: parent
+            name: iconBtn.icon
+            tone: iconBtn.active ? "accent" : (iconBtn.danger && iconBtnMa.containsMouse ? "accent" : "")
+            width: s(iconBtn.iconSize); height: s(iconBtn.iconSize)
+        }
+        MouseArea {
+            id: iconBtnMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: iconBtn.enabled
+            onClicked: iconBtn.clicked()
+        }
+        ToolTip.visible: iconBtnMa.containsMouse && iconBtn.tip.length > 0
+        ToolTip.text: iconBtn.tip
         ToolTip.delay: 500
     }
 
-    component SmallBtn: Rectangle {
-        id: sbtn
+    component PrimaryButton: Rectangle {
+        id: primary
         property string text: ""
+        property string icon: ""
+        signal clicked()
+        implicitWidth: primaryRow.implicitWidth + s(30)
+        implicitHeight: s(36)
+        radius: s(10)
+        color: primaryMa.pressed ? Qt.darker(root.cAccent, 1.12)
+             : primaryMa.containsMouse ? root.cAccentStrong : root.cAccent
+        border.color: root.a("#ffffff", 0.14)
+        border.width: 1
+        scale: primaryMa.pressed ? 0.97 : 1.0
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on scale { NumberAnimation { duration: 80 } }
+        Row {
+            id: primaryRow
+            anchors.centerIn: parent
+            spacing: s(7)
+            AppIcon {
+                visible: primary.icon.length > 0
+                name: primary.icon
+                tone: "white"
+                size: 15
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Label {
+                text: primary.text
+                color: "#ffffff"
+                font.pixelSize: s(12)
+                font.bold: true
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+        MouseArea { id: primaryMa; anchors.fill: parent; hoverEnabled: true; onClicked: primary.clicked() }
+    }
+
+    component GhostButton: Rectangle {
+        id: ghost
+        property string text: ""
+        property string icon: ""
+        property bool accent: false
+        signal clicked()
+        implicitWidth: ghostRow.implicitWidth + s(24)
+        implicitHeight: s(32)
+        radius: s(9)
+        color: ghostMa.pressed ? root.a(root.cAccent, 0.18)
+             : ghostMa.containsMouse ? root.cHover : root.cPanelAlt
+        border.color: ghost.accent ? root.a(root.cAccent, 0.32) : root.cBorderSoft
+        border.width: 1
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Row {
+            id: ghostRow
+            anchors.centerIn: parent
+            spacing: s(6)
+            AppIcon {
+                visible: ghost.icon.length > 0
+                name: ghost.icon
+                tone: ghost.accent ? "accent" : ""
+                size: 14
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Label {
+                text: ghost.text
+                color: ghost.accent ? root.cAccent : root.cText
+                font.pixelSize: s(11)
+                font.bold: ghost.accent
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+        MouseArea { id: ghostMa; anchors.fill: parent; hoverEnabled: true; enabled: ghost.enabled; onClicked: ghost.clicked() }
+    }
+
+    component SmallButton: Rectangle {
+        id: sbtn
+        property string icon: ""
         property string tip: ""
         signal clicked()
-        implicitWidth: Math.max(s(24), sbtnLabel.implicitWidth + s(10))
-        implicitHeight: s(22)
-        radius: s(7)
-        opacity: enabled ? 1 : 0.4
-        color: !enabled ? "transparent" : sbtnMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.2)
-               : sbtnMa.containsMouse ? root.cHover : root.cPanelAlt
-        border.color: sbtnMa.containsMouse ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.28) : root.cBorderSoft
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Label { id: sbtnLabel; anchors.centerIn: parent; text: sbtn.text; color: root.cMuted; font.pixelSize: s(10); font.bold: true }
+        width: s(26); height: s(26); radius: s(7)
+        color: !enabled ? "transparent" : sbtnMa.pressed ? root.a(root.cAccent, 0.2) : sbtnMa.containsMouse ? root.cHover : "transparent"
+        opacity: enabled ? 1 : 0.35
+        AppIcon { anchors.centerIn: parent; name: sbtn.icon; size: 13 }
         MouseArea { id: sbtnMa; anchors.fill: parent; hoverEnabled: true; enabled: sbtn.enabled; onClicked: sbtn.clicked() }
-        ToolTip.visible: sbtnMa.containsMouse && tip.length > 0
-        ToolTip.text: tip
+        ToolTip.visible: sbtnMa.containsMouse && sbtn.tip.length > 0
+        ToolTip.text: sbtn.tip
         ToolTip.delay: 500
     }
 
@@ -724,63 +568,396 @@ ApplicationWindow {
         property string glyph: ""
         property bool danger: false
         signal clicked()
-        width: s(32); height: s(26); radius: s(7)
-        color: winBtnMa.pressed ? (danger ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.28) : Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.22))
-               : winBtnMa.containsMouse ? (danger ? Qt.rgba(root.cDanger.r, root.cDanger.g, root.cDanger.b, 0.16) : root.cHover) : "transparent"
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Label {
-            anchors.centerIn: parent; text: winBtn.glyph
-            color: winBtn.danger && winBtnMa.containsMouse ? root.cDanger : root.cText
-            font.pixelSize: s(12); font.bold: true
+        width: s(30); height: s(26); radius: s(7)
+        color: winBtnMa.pressed ? (winBtn.danger ? root.a(root.cDanger, 0.28) : root.a(root.cAccent, 0.22))
+             : winBtnMa.containsMouse ? (winBtn.danger ? root.a(root.cDanger, 0.16) : root.cHover) : "transparent"
+        Behavior on color { ColorAnimation { duration: 110 } }
+        AppIcon {
+            anchors.centerIn: parent
+            name: winBtn.glyph
+            size: 13
+            opacity: winBtn.danger && winBtnMa.containsMouse ? 1 : 0.75
         }
         MouseArea { id: winBtnMa; anchors.fill: parent; hoverEnabled: true; onClicked: winBtn.clicked() }
     }
 
     component Pill: Rectangle {
+        id: pill
         property string text: ""
         property color tint: root.cAccent
-        implicitHeight: s(24); implicitWidth: pillLbl.implicitWidth + s(14)
-        radius: height/2
-        color: Qt.rgba(tint.r, tint.g, tint.b, 0.12)
-        border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.28)
-        Label { id: pillLbl; anchors.centerIn: parent; text: parent.text; color: parent.tint; font.pixelSize: s(10); font.bold: true }
+        implicitHeight: s(22)
+        implicitWidth: pillLabel.implicitWidth + s(16)
+        radius: height / 2
+        color: root.a(pill.tint, 0.12)
+        border.color: root.a(pill.tint, 0.26)
+        border.width: 1
+        Label {
+            id: pillLabel
+            anchors.centerIn: parent
+            text: pill.text
+            color: pill.tint
+            font.pixelSize: s(9)
+            font.bold: true
+            font.letterSpacing: 0.4
+        }
     }
 
     component SectionLabel: Label {
-        color: root.cMuted; font.pixelSize: s(10); font.bold: true; font.letterSpacing: 1.1
+        color: root.cDim
+        font.pixelSize: s(9)
+        font.bold: true
+        font.letterSpacing: 1.2
     }
 
-    component MenuBarItem: Rectangle {
-        id: mbi
+    component NavItem: Rectangle {
+        id: nav
         property string label: ""
+        property string icon: ""
+        property int count: 0
+        property bool active: false
         signal clicked()
-        implicitWidth: mbiLabel.implicitWidth + s(18)
-        implicitHeight: s(28); radius: s(8)
-        color: mbiMa.pressed ? root.cSelected : mbiMa.containsMouse ? root.cHover : "transparent"
-        border.color: mbiMa.containsMouse ? root.cBorderSoft : "transparent"
-        Behavior on color { ColorAnimation { duration: 100 } }
-        Label { id: mbiLabel; anchors.centerIn: parent; text: mbi.label; color: root.cText; font.pixelSize: s(12) }
-        MouseArea { id: mbiMa; anchors.fill: parent; hoverEnabled: true; onClicked: mbi.clicked() }
+        implicitHeight: s(36)
+        radius: s(8)
+        color: active ? root.a(root.cAccent, 0.14) : navMa.containsMouse ? root.cHover : "transparent"
+        Behavior on color { ColorAnimation { duration: 110 } }
+        Rectangle {
+            visible: nav.active
+            width: s(3); height: s(18); radius: 2
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            color: root.cAccent
+        }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: s(11); anchors.rightMargin: s(9)
+            spacing: s(9)
+            AppIcon {
+                name: nav.icon
+                tone: nav.active ? "accent" : ""
+                size: 16
+            }
+            Label {
+                text: nav.label
+                color: nav.active ? root.cText : root.cMuted
+                font.pixelSize: s(12)
+                font.bold: nav.active
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+            Rectangle {
+                implicitWidth: Math.max(s(22), navCount.implicitWidth + s(10))
+                height: s(18); radius: s(9)
+                color: nav.active ? root.a(root.cAccent, 0.22) : root.cPanelAlt
+                Label {
+                    id: navCount
+                    anchors.centerIn: parent
+                    text: nav.count
+                    color: nav.active ? root.cAccent : root.cDim
+                    font.pixelSize: s(9)
+                    font.bold: true
+                }
+            }
+        }
+        MouseArea { id: navMa; anchors.fill: parent; hoverEnabled: true; onClicked: nav.clicked() }
     }
 
-    // subtle modern background accents
-    Rectangle { width: s(460); height: s(460); radius: width/2; x: -s(120); y: -s(140); color: Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.07) }
-    Rectangle { width: s(380); height: s(380); radius: width/2; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.rightMargin: -s(80); anchors.bottomMargin: -s(100); color: Qt.rgba(root.cAccent2.r, root.cAccent2.g, root.cAccent2.b, 0.06) }
+    component SidebarAction: Rectangle {
+        id: action
+        property string label: ""
+        property string icon: ""
+        signal clicked()
+        implicitHeight: s(33)
+        radius: s(8)
+        color: actionMa.pressed ? root.a(root.cAccent, 0.16) : actionMa.containsMouse ? root.cHover : "transparent"
+        Behavior on color { ColorAnimation { duration: 100 } }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: s(11); anchors.rightMargin: s(9)
+            spacing: s(9)
+            AppIcon { name: action.icon; size: 15; opacity: 0.85 }
+            Label {
+                text: action.label
+                color: actionMa.containsMouse ? root.cText : root.cMuted
+                font.pixelSize: s(11)
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+            AppIcon { name: "chevron-right"; size: 12; opacity: 0.32 }
+        }
+        MouseArea { id: actionMa; anchors.fill: parent; hoverEnabled: true; onClicked: action.clicked() }
+    }
 
-    // ── Main layout ────────────────────────────────────────────────
+    component AppField: TextField {
+        id: field
+        font.pixelSize: s(12)
+        color: root.cText
+        placeholderTextColor: root.cDim
+        selectionColor: root.a(root.cAccent, 0.5)
+        selectedTextColor: "#ffffff"
+        leftPadding: s(11); rightPadding: s(11)
+        topPadding: s(8); bottomPadding: s(8)
+        background: Rectangle {
+            radius: s(9)
+            color: root.cPanelAlt
+            border.width: 1
+            border.color: field.activeFocus ? root.cAccent : root.cBorderSoft
+            Behavior on border.color { ColorAnimation { duration: 120 } }
+        }
+    }
+
+    component AppCombo: ComboBox {
+        id: combo
+        font.pixelSize: s(12)
+        implicitHeight: s(36)
+        background: Rectangle {
+            radius: s(9)
+            color: root.cPanelAlt
+            border.width: 1
+            border.color: combo.activeFocus ? root.cAccent : root.cBorderSoft
+        }
+        contentItem: Label {
+            leftPadding: s(11); rightPadding: s(28)
+            verticalAlignment: Text.AlignVCenter
+            text: combo.displayText
+            color: root.cText
+            font.pixelSize: s(12)
+            elide: Text.ElideRight
+        }
+        indicator: AppIcon {
+            x: combo.width - width - s(10)
+            y: (combo.height - height) / 2
+            name: "chevron-down"
+            size: 13
+        }
+        delegate: ItemDelegate {
+            id: comboItem
+            width: combo.width
+            implicitHeight: s(32)
+            contentItem: Label {
+                leftPadding: s(11); rightPadding: s(11)
+                verticalAlignment: Text.AlignVCenter
+                text: comboItem.text
+                color: root.cText
+                font.pixelSize: s(12)
+                elide: Text.ElideRight
+            }
+            background: Rectangle {
+                radius: s(6)
+                color: comboItem.highlighted ? root.cHover : "transparent"
+            }
+        }
+        popup: Popup {
+            y: combo.height + s(4)
+            width: combo.width
+            implicitHeight: contentItem.implicitHeight + s(10)
+            padding: s(5)
+            background: Rectangle {
+                radius: s(10)
+                color: root.cPanel
+                border.color: root.cBorder
+            }
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: combo.delegateModel
+                currentIndex: combo.highlightedIndex
+                ScrollIndicator.vertical: ScrollIndicator { }
+            }
+        }
+    }
+
+    component AppDialog: Dialog {
+        id: appDialog
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        padding: s(18)
+        palette.window: root.cPanel
+        palette.windowText: root.cText
+        palette.base: root.cPanelAlt
+        palette.text: root.cText
+        palette.button: root.cPanelAlt
+        palette.buttonText: root.cText
+        palette.highlight: root.cAccent
+        palette.highlightedText: "#ffffff"
+        background: Rectangle {
+            radius: s(16)
+            color: root.cPanel
+            border.color: root.cBorder
+            border.width: 1
+        }
+        header: Item {
+            implicitHeight: s(48)
+            Label {
+                anchors.left: parent.left; anchors.leftMargin: s(4)
+                anchors.verticalCenter: parent.verticalCenter
+                text: appDialog.title
+                color: root.cText
+                font.pixelSize: s(15)
+                font.bold: true
+            }
+            Rectangle {
+                id: dialogClose
+                width: s(28); height: s(28); radius: s(8)
+                anchors.right: parent.right; anchors.rightMargin: s(2); anchors.verticalCenter: parent.verticalCenter
+                color: dialogCloseMa.pressed ? root.a(root.cDanger, 0.24)
+                     : dialogCloseMa.containsMouse ? root.a(root.cDanger, 0.14) : "transparent"
+                AppIcon {
+                    anchors.centerIn: parent
+                    name: "close"
+                    tone: dialogCloseMa.containsMouse ? "accent" : ""
+                    size: 13
+                }
+                MouseArea { id: dialogCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: appDialog.close() }
+            }
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
+        }
+        footer: Item {
+            implicitHeight: s(56)
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
+            Row {
+                anchors.right: parent.right; anchors.rightMargin: s(2); anchors.verticalCenter: parent.verticalCenter
+                spacing: s(8)
+                DialogActionButton {
+                    visible: (appDialog.standardButtons & Dialog.Cancel) === Dialog.Cancel
+                    text: "Cancel"
+                    onClicked: appDialog.reject()
+                }
+                DialogActionButton {
+                    visible: (appDialog.standardButtons & Dialog.Ok) === Dialog.Ok
+                    text: "OK"
+                    primary: true
+                    onClicked: appDialog.accept()
+                }
+            }
+        }
+    }
+
+    component DialogActionButton: Rectangle {
+        id: dab
+        property string text: ""
+        property bool primary: false
+        signal clicked()
+        implicitWidth: Math.max(s(86), dabLabel.implicitWidth + s(26))
+        implicitHeight: s(33)
+        radius: s(9)
+        color: primary
+             ? (dabMa.pressed ? Qt.darker(root.cAccent, 1.1) : dabMa.containsMouse ? root.cAccentStrong : root.cAccent)
+             : (dabMa.pressed ? root.a(root.cAccent, 0.18) : dabMa.containsMouse ? root.cHover : root.cPanelAlt)
+        border.width: 1
+        border.color: primary ? root.a("#ffffff", 0.14) : root.cBorderSoft
+        Behavior on color { ColorAnimation { duration: 110 } }
+        Label {
+            id: dabLabel
+            anchors.centerIn: parent
+            text: dab.text
+            color: dab.primary ? "#ffffff" : root.cText
+            font.pixelSize: s(12)
+            font.bold: dab.primary
+        }
+        MouseArea { id: dabMa; anchors.fill: parent; hoverEnabled: true; onClicked: dab.clicked() }
+    }
+
+    component AppMenuItem: MenuItem {
+        id: menuItem
+        property string iconName: ""
+        implicitHeight: s(33)
+        padding: 0
+        background: Rectangle {
+            anchors.fill: parent
+            anchors.margins: s(2)
+            radius: s(7)
+            color: menuItem.highlighted ? root.cHover : "transparent"
+        }
+        contentItem: Item {
+            implicitHeight: s(33)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: s(10)
+                anchors.rightMargin: s(10)
+                spacing: s(8)
+                AppIcon {
+                    visible: menuItem.iconName.length > 0
+                    name: menuItem.iconName
+                    size: 15
+                    opacity: menuItem.enabled ? 0.9 : 0.4
+                }
+                Label {
+                    text: menuItem.text
+                    color: menuItem.enabled ? root.cText : root.cDim
+                    font.pixelSize: s(12)
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+                AppIcon {
+                    visible: menuItem.subMenu !== null
+                    name: "chevron-right"
+                    size: 12
+                    opacity: 0.5
+                }
+            }
+        }
+    }
+
+    component AppMenuSeparator: MenuSeparator {
+        padding: s(4)
+        contentItem: Rectangle {
+            implicitWidth: s(200)
+            implicitHeight: 1
+            color: root.cBorderSoft
+        }
+    }
+
+    component AppMenu: Menu {
+        id: appMenu
+        padding: s(5)
+        implicitWidth: s(238)
+        delegate: AppMenuItem { }
+        background: Rectangle {
+            implicitWidth: s(238)
+            implicitHeight: s(36)
+            color: root.cPanel
+            radius: s(10)
+            border.width: 1
+            border.color: root.cBorder
+        }
+    }
+
+    // ── Background ────────────────────────────────────────────────────
+    Rectangle {
+        anchors.fill: parent
+        color: root.cBg0
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: root.darkMode ? "#0e0f15" : "#f4f5fb" }
+            GradientStop { position: 0.55; color: root.cBg0 }
+            GradientStop { position: 1.0; color: root.darkMode ? "#0b0c11" : "#eef0f9" }
+        }
+    }
+    Rectangle {
+        width: s(520); height: width; radius: width / 2
+        x: root.width * 0.16; y: -height * 0.72
+        color: root.a(root.cAccent, root.darkMode ? 0.075 : 0.05)
+    }
+    Rectangle {
+        width: s(420); height: width; radius: width / 2
+        anchors.right: parent.right; anchors.top: parent.top
+        anchors.rightMargin: -s(170); anchors.topMargin: -s(210)
+        color: root.a(root.cAccent2, root.darkMode ? 0.045 : 0.035)
+    }
+
+    // ── Application shell ─────────────────────────────────────────────
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: s(10)
-        spacing: s(10)
+        spacing: 0
 
-        // ── Custom title / close bar ───────────────────────────────
-        GlassPanel {
+        // ── Top bar ───────────────────────────────────────────────────
+        Rectangle {
+            id: topBar
             Layout.fillWidth: true
-            Layout.preferredHeight: s(38)
-            pad: 0
+            Layout.preferredHeight: s(64)
+            color: root.cBg1
+
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
 
             MouseArea {
-                id: titleDrag
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton
                 onPressed: root.startSystemMove()
@@ -789,212 +966,264 @@ ApplicationWindow {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: s(10)
-                anchors.rightMargin: s(6)
-                spacing: s(8)
-
-                Rectangle {
-                    width: s(22); height: s(22); radius: s(6)
-                    gradient: Gradient { GradientStop { position:0; color: root.cAccent } GradientStop { position:1; color: root.cAccent2 } }
-                    Label { anchors.centerIn: parent; text: "◈"; color: "white"; font.pixelSize: s(11); font.bold: true }
-                }
-                Label { text: "CHMax Studio"; color: root.cText; font.pixelSize: s(12); font.bold: true }
-                Rectangle { width: 1; height: s(18); color: root.cBorder }
-                Label {
-                    text: controller.fileName.length ? controller.filePath : "No file loaded"
-                    color: root.cMuted; font.pixelSize: s(10); elide: Text.ElideMiddle
-                    Layout.maximumWidth: s(460)
-                }
-                Item { Layout.fillWidth: true }
-                Label { text: controller.statusText; color: root.cMuted; font.pixelSize: s(10); elide: Text.ElideRight; Layout.maximumWidth: s(240) }
-                WindowButton { glyph: "—"; onClicked: root.showMinimized() }
-                WindowButton { glyph: root.windowMaximized ? "❐" : "□"; onClicked: root.toggleMaximize() }
-                WindowButton { glyph: "✕"; danger: true; onClicked: root.close() }
-            }
-        }
-
-        // ── Menu toolbar ───────────────────────────────────────────
-        GlassPanel {
-            Layout.fillWidth: true
-            Layout.preferredHeight: s(40)
-            pad: 0
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: s(10); anchors.rightMargin: s(10)
-                spacing: s(2)
-                MenuBarItem { label: "File"; onClicked: fileMenu.popup() }
-                MenuBarItem { label: "Edit"; onClicked: editMenu.popup() }
-                MenuBarItem { label: "View"; onClicked: viewMenu.popup() }
-                MenuBarItem { label: "Satellite"; onClicked: satMenu.popup() }
-                MenuBarItem { label: "Tools"; onClicked: toolsMenu.popup() }
-                Item { Layout.fillWidth: true }
-                Pill { text: controller.mode === 0 ? "Channels" : controller.mode === 1 ? "Transponders" : "Favourites"; tint: root.cAccent2 }
-                Label { text: controller.fileName.length ? controller.fileName : "Untitled.chl"; color: root.cMuted; font.pixelSize: s(11) }
-            }
-        }
-
-        // ── Top command bar ────────────────────────────────────────
-        GlassPanel {
-            Layout.fillWidth: true
-            Layout.preferredHeight: s(64)
-            pad: s(10)
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: s(14)
-                anchors.rightMargin: s(14)
+                anchors.leftMargin: s(18)
+                anchors.rightMargin: s(10)
                 spacing: s(10)
 
-                IconBtn { icon: "📂"; tip: "Open (Ctrl+O)"; onClicked: root.openWithSystemDialog() }
-                IconBtn { icon: "💾"; tip: "Save (Ctrl+S)"; onClicked: controller.filePath ? controller.saveFile("") : saveAsDialog.open() }
-                IconBtn { icon: "📝"; tip: "Save As"; onClicked: root.saveAsWithSystemDialog() }
-                IconBtn { icon: "＋"; tip: "Add"; active: false; onClicked: addMenu.open() }
-
-                Rectangle { width: 1; Layout.fillHeight: true; Layout.topMargin: s(10); Layout.bottomMargin: s(10); color: root.cBorder }
-
-                IconBtn { icon: "↶"; tip: "Undo"; enabled: controller.canUndo; onClicked: controller.undo() }
-                IconBtn { icon: "↷"; tip: "Redo"; enabled: controller.canRedo; onClicked: controller.redo() }
-
-                Rectangle { width: 1; Layout.fillHeight: true; Layout.topMargin: s(10); Layout.bottomMargin: s(10); color: root.cBorder }
-
-                IconBtn { icon: "⚙"; tip: "Stream parameters"; active: paramsMenu.visible; onClicked: paramsMenu.popup() }
-                IconBtn { icon: "☰"; tip: "Menu"; onClicked: toolsMenu.popup() }
-
-                Item { Layout.fillWidth: true }
-
-                // Mode pills
-                Row {
-                    spacing: s(6)
-                    Repeater {
-                        model: [{k:0, t:"Channels", ic:"📺"}, {k:1, t:"Transponders", ic:"📶"}, {k:2, t:"Favourites", ic:"⭐"}]
-                        delegate: Rectangle {
-                            id: modePill
-                            property bool active: controller.mode === modelData.k
-                            width: modeLbl.implicitWidth + s(30); height: s(34); radius: s(10)
-                            color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.16) : (pillMa.containsMouse ? root.cHover : "transparent")
-                            border.color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.4) : "transparent"
-                            Behavior on color { ColorAnimation { duration: 150 } }
-                            scale: pillMa.pressed ? 0.96 : 1.0
-                            Behavior on scale { NumberAnimation { duration: 100 } }
-                            Row { anchors.centerIn: parent; spacing: s(6)
-                                Label { text: modelData.ic; font.pixelSize: s(12) }
-                                Label { id: modeLbl; text: modelData.t; color: modePill.active ? root.cAccent : root.cText; font.pixelSize: s(12); font.bold: modePill.active }
+                Item {
+                    Layout.preferredWidth: s(196)
+                    Layout.fillHeight: true
+                    RowLayout {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: s(10)
+                        Image {
+                            source: "assets/brand/logo.png"
+                            sourceSize.width: s(30); sourceSize.height: s(30)
+                            width: s(30); height: s(30)
+                            smooth: true
+                        }
+                        ColumnLayout {
+                            spacing: -s(1)
+                            RowLayout {
+                                spacing: s(5)
+                                Label { text: "CHMax"; color: root.cText; font.pixelSize: s(15); font.bold: true; font.letterSpacing: 0.2 }
+                                Label { text: "Editor"; color: root.cMuted; font.pixelSize: s(12); font.bold: true; font.letterSpacing: 0.4 }
                             }
-                            MouseArea { id: pillMa; anchors.fill: parent; hoverEnabled: true; onClicked: controller.setMode(modelData.k) }
+                            Label { text: "Channel list studio"; color: root.cDim; font.pixelSize: s(9); font.letterSpacing: 0.3 }
                         }
                     }
                 }
 
+                PrimaryButton {
+                    text: "Add"
+                    icon: "add"
+                    onClicked: addMenu.popup()
+                }
+
+                IconButton { icon: "open"; tip: "Open file (Ctrl+O)"; onClicked: root.openWithSystemDialog() }
+                IconButton { icon: "save"; tip: "Save (Ctrl+S)"; onClicked: controller.filePath ? controller.saveFile("") : saveAsDialog.open() }
+                IconButton { icon: "save-as"; tip: "Save as (Ctrl+Shift+S)"; onClicked: root.saveAsWithSystemDialog() }
+
                 Item { Layout.fillWidth: true }
 
-                Pill { text: controller.hasSelection ? "SELECTED" : "READY"; tint: controller.hasSelection ? root.cAccent : root.cGood }
-                IconBtn { icon: root.darkMode ? "☀" : "☾"; tip: "Toggle theme"; onClicked: controller.dark = !controller.dark }
-
-                // Scale
+                // Search
                 Rectangle {
-                    width: s(120); height: s(34); radius: s(10); color: root.cPanelAlt; border.color: root.cBorderSoft
+                    Layout.preferredWidth: Math.max(s(220), Math.min(s(340), root.width * 0.22))
+                    Layout.maximumWidth: s(380)
+                    height: s(36)
+                    radius: s(10)
+                    color: root.cPanel
+                    border.width: 1
+                    border.color: searchField.activeFocus ? root.cAccent : root.cBorderSoft
+                    Behavior on border.color { ColorAnimation { duration: 140 } }
                     RowLayout {
-                        anchors.fill: parent; anchors.leftMargin: s(8); anchors.rightMargin: s(8)
-                        Label { text: "A"; color: root.cMuted; font.pixelSize: s(10) }
-                        Slider { Layout.fillWidth: true; from: 0.8; to: 1.6; stepSize: 0.05; value: controller.uiScale; onMoved: controller.setUiScale(value) }
-                        Label { text: "A"; color: root.cMuted; font.pixelSize: s(14); font.bold: true }
+                        anchors.fill: parent
+                        anchors.leftMargin: s(11); anchors.rightMargin: s(8)
+                        spacing: s(7)
+                        AppIcon { name: "search"; size: 15; opacity: 0.7 }
+                        TextField {
+                            id: searchField
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            background: null
+                            color: root.cText
+                            placeholderText: "Search channels, providers, frequencies..."
+                            placeholderTextColor: root.cDim
+                            selectionColor: root.a(root.cAccent, 0.5)
+                            selectedTextColor: "#ffffff"
+                            font.pixelSize: s(12)
+                            verticalAlignment: Text.AlignVCenter
+                            text: controller.searchText
+                            onTextEdited: controller.setSearchText(text)
+                            onAccepted: tableView.forceActiveFocus()
+                        }
+                        Rectangle {
+                            visible: searchField.text.length === 0
+                            implicitWidth: ctrlLabel.implicitWidth + s(12)
+                            height: s(19); radius: s(5)
+                            color: root.cPanelAlt
+                            border.width: 1; border.color: root.cBorderSoft
+                            Label {
+                                id: ctrlLabel
+                                anchors.centerIn: parent
+                                text: "Ctrl K"
+                                color: root.cDim
+                                font.pixelSize: s(8)
+                                font.bold: true
+                                font.letterSpacing: 0.4
+                            }
+                        }
+                        AppIcon {
+                            visible: searchField.text.length > 0
+                            name: "close"
+                            size: 12
+                            opacity: clearSearchMa.containsMouse ? 1 : 0.45
+                            MouseArea {
+                                id: clearSearchMa
+                                anchors.fill: parent; anchors.margins: -s(4)
+                                hoverEnabled: true
+                                onClicked: { searchField.text = ""; controller.setSearchText(""); searchField.forceActiveFocus() }
+                            }
+                        }
                     }
                 }
+
+                IconButton {
+                    icon: root.darkMode ? "sun" : "moon"
+                    tip: root.darkMode ? "Switch to light theme" : "Switch to dark theme"
+                    onClicked: controller.dark = !controller.dark
+                }
+                IconButton {
+                    id: settingsButton
+                    icon: "settings"
+                    tip: "Application menu"
+                    onClicked: mainMenu.popup()
+                }
+
+                Rectangle { width: 1; Layout.preferredHeight: s(22); color: root.cBorderSoft; Layout.leftMargin: s(2); Layout.rightMargin: s(2) }
+
+                WindowButton { glyph: "minimize"; onClicked: root.showMinimized() }
+                WindowButton { glyph: root.windowMaximized ? "restore" : "maximize"; onClicked: root.toggleMaximize() }
+                WindowButton { glyph: "close"; danger: true; onClicked: root.close() }
             }
         }
 
-        // ── Tab strip ──────────────────────────────────────────────
-        GlassPanel {
+        // ── Document tabs (only when more than one file is open) ──────
+        Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: s(46)
-            visible: true
+            Layout.preferredHeight: visible ? s(38) : 0
+            visible: tabsRepeater.count > 1
+            color: root.cBg1
+            clip: true
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
             RowLayout {
-                anchors.fill: parent; anchors.leftMargin: s(10); anchors.rightMargin: s(10); spacing: s(6)
+                anchors.fill: parent
+                anchors.leftMargin: s(16); anchors.rightMargin: s(12)
+                spacing: s(6)
                 Repeater {
-                    id: tabRepeater
+                    id: tabsRepeater
                     model: controller.tabs()
                     delegate: Rectangle {
                         property bool active: modelData.active
-                        Layout.preferredHeight: s(32)
-                        Layout.preferredWidth: Math.max(s(150), tabLabel.implicitWidth + s(52))
-                        radius: s(9)
-                        color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.14) : (tabMa.containsMouse ? root.cHover : "transparent")
-                        border.color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.35) : "transparent"
-                        Behavior on color { ColorAnimation { duration: 120 } }
-                        Rectangle { visible: active; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.leftMargin: s(10); anchors.rightMargin: s(10); height: 2; radius: 1; color: root.cAccent }
+                        Layout.preferredHeight: s(27)
+                        Layout.preferredWidth: Math.max(s(132), tabLabel.implicitWidth + s(46))
+                        radius: s(8)
+                        color: active ? root.a(root.cAccent, 0.15) : tabMa.containsMouse ? root.cHover : "transparent"
+                        border.width: active ? 1 : 0
+                        border.color: root.a(root.cAccent, 0.35)
+                        Behavior on color { ColorAnimation { duration: 110 } }
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: s(12); anchors.rightMargin: s(8)
-                            Label { id: tabLabel; text: modelData.name; color: active ? root.cAccent : root.cText; font.pixelSize: s(11); font.bold: active; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                            Label { text: "×"; color: tabCloseMa.containsMouse ? root.cDanger : root.cMuted; font.pixelSize: s(13)
-                                MouseArea { id: tabCloseMa; anchors.fill: parent; anchors.margins: -s(4); hoverEnabled: true; onClicked: { var idx = index; Qt.callLater(function() { controller.closeTab(idx) }) } } }
+                            anchors.fill: parent
+                            anchors.leftMargin: s(10); anchors.rightMargin: s(6)
+                            spacing: s(6)
+                            AppIcon { name: "file"; size: 13; opacity: active ? 1 : 0.55 }
+                            Label {
+                                id: tabLabel
+                                text: modelData.name
+                                color: active ? root.cText : root.cMuted
+                                font.pixelSize: s(11)
+                                font.bold: active
+                                elide: Text.ElideMiddle
+                                Layout.fillWidth: true
+                            }
+                            AppIcon {
+                                name: "close"
+                                size: 11
+                                opacity: tabCloseMa.containsMouse ? 1 : 0.4
+                                MouseArea {
+                                    id: tabCloseMa
+                                    anchors.fill: parent; anchors.margins: -s(3)
+                                    hoverEnabled: true
+                                    onClicked: { var idx = index; Qt.callLater(function() { controller.closeTab(idx) }) }
+                                }
+                            }
                         }
                         MouseArea { id: tabMa; anchors.fill: parent; hoverEnabled: true; z: -1; onClicked: controller.setActiveTab(index) }
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Label { text: controller.statusText; color: root.cMuted; font.pixelSize: s(11); elide: Text.ElideRight; Layout.maximumWidth: s(400) }
+                IconButton { icon: "add"; tip: "New file (Ctrl+N)"; iconSize: 14; onClicked: controller.newFile() }
             }
         }
 
-        // ── Main content ───────────────────────────────────────────
+        // ── Content row ───────────────────────────────────────────────
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: s(10)
+            spacing: 0
 
-            // ── Sidebar ────────────────────────────────────────────
-            GlassPanel {
+            // Sidebar
+            Rectangle {
                 id: sidebarPanel
                 Layout.preferredWidth: sidebarWidthPx
-                Layout.minimumWidth: s(220)
-                Layout.maximumWidth: Math.max(s(260), root.width - s(620))
+                Layout.minimumWidth: s(236)
+                Layout.maximumWidth: Math.max(s(280), root.width - s(660))
                 Layout.fillHeight: true
                 clip: true
-                property real sidebarWidthPx: Math.max(s(220), Math.min(s(560), controller.sidebarWidth * ui))
+                color: root.cSidebar
+                property real sidebarWidthPx: Math.max(s(250), Math.min(s(380), controller.sidebarWidth * ui))
+                Rectangle { anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right; width: 1; color: root.cBorderSoft }
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: s(12)
-                    spacing: s(10)
+                    anchors.leftMargin: s(14)
+                    anchors.rightMargin: s(14)
+                    anchors.topMargin: s(14)
+                    anchors.bottomMargin: s(10)
+                    spacing: s(8)
+
+                    SectionLabel { text: "LIBRARY"; Layout.leftMargin: s(4) }
+                    NavItem {
+                        Layout.fillWidth: true
+                        label: "Channels"; icon: "channels"; count: root.stat("channels")
+                        active: controller.mode === 0
+                        onClicked: root.selectMode(0)
+                    }
+                    NavItem {
+                        Layout.fillWidth: true
+                        label: "Transponders"; icon: "transponders"; count: root.stat("transponders")
+                        active: controller.mode === 1
+                        onClicked: root.selectMode(1)
+                    }
+                    NavItem {
+                        Layout.fillWidth: true
+                        label: "Favourites"; icon: "favourites"; count: root.stat("favourites")
+                        active: controller.mode === 2
+                        onClicked: root.selectMode(2)
+                    }
+
+                    Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft; Layout.topMargin: s(3); Layout.bottomMargin: s(3) }
 
                     RowLayout {
                         Layout.fillWidth: true
-                        SectionLabel { text: "LIBRARY" }
+                        Layout.leftMargin: s(4)
+                        Layout.rightMargin: s(2)
+                        SectionLabel { text: "CATEGORIES" }
                         Item { Layout.fillWidth: true }
-                        SmallBtn { text: "A↕"; tip: "Sort satellites A-Z"; onClicked: controller.sortSatellites("name") }
-                        SmallBtn { text: "°↕"; tip: "Sort satellites by orbital position"; onClicked: controller.sortSatellites("position") }
-                        SmallBtn { text: "▲"; tip: "Move selected satellite up (Alt+Up)"; enabled: categoryList.canMoveSatellite(); onClicked: controller.moveSatellite(categoryList.selectedSatelliteIndex(), -1) }
-                        SmallBtn { text: "▼"; tip: "Move selected satellite down (Alt+Down)"; enabled: categoryList.canMoveSatellite(); onClicked: controller.moveSatellite(categoryList.selectedSatelliteIndex(), 1) }
-                        Pill { text: String(controller.visibleCount) + " / " + String(controller.totalCount); tint: root.cAccent }
+                        SmallButton { icon: "sort-az"; tip: "Sort satellites A-Z"; enabled: categoryList.count > 0; onClicked: controller.sortSatellites("name") }
+                        SmallButton { icon: "sort-position"; tip: "Sort by orbital position"; enabled: categoryList.count > 0; onClicked: controller.sortSatellites("position") }
+                        SmallButton { icon: "move-up"; tip: "Move satellite up (Alt+Up)"; enabled: categoryList.canMoveSatellite(); onClicked: controller.moveSatellite(categoryList.selectedSatelliteIndex(), -1) }
+                        SmallButton { icon: "move-down"; tip: "Move satellite down (Alt+Down)"; enabled: categoryList.canMoveSatellite(); onClicked: controller.moveSatellite(categoryList.selectedSatelliteIndex(), 1) }
                     }
-                    Label { text: "Arrows navigate · Alt+Up/Down moves satellite · right-click for menu"; color: root.cMuted; font.pixelSize: s(9); wrapMode: Text.Wrap; Layout.fillWidth: true }
-
-                    TextField {
-                        id: sideSearch
-                        Layout.fillWidth: true
-                        placeholderText: "Filter list..."
-                        text: controller.searchText
-                        onTextEdited: controller.setSearchText(text)
-                        color: root.cText; font.pixelSize: s(12)
-                        leftPadding: s(12); rightPadding: s(12); topPadding: s(8); bottomPadding: s(8)
-                        background: Rectangle { radius: s(10); color: root.cPanelAlt; border.color: parent.activeFocus ? root.cAccent : root.cBorderSoft
-                            Behavior on border.color { ColorAnimation { duration: 150 } } }
-                    }
-
-                    Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft }
 
                     ListView {
                         id: categoryList
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumHeight: s(90)
                         clip: true
-                        spacing: s(4)
-                        model: controller.categories()
+                        spacing: s(2)
+                        model: root.categoryModel
                         boundsBehavior: Flickable.StopAtBounds
                         activeFocusOnTab: true
                         focus: false
                         keyNavigationEnabled: false
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; minimumSize: 0.08 }
+                        ScrollBar.vertical: ScrollBar {
+                            policy: ScrollBar.AsNeeded
+                            minimumSize: 0.08
+                            contentItem: Rectangle { implicitWidth: s(5); radius: 3; color: root.a(root.cMuted, 0.28) }
+                            background: Item { }
+                        }
                         function currentCategoryIndex() {
                             for (var i = 0; i < model.length; i++)
                                 if (model[i].key === controller.category) return i
@@ -1039,32 +1268,50 @@ ApplicationWindow {
                         delegate: Rectangle {
                             id: catDelegate
                             width: categoryList.width
-                            height: s(38)
-                            radius: s(10)
+                            height: s(33)
+                            radius: s(8)
                             property bool active: modelData.key === controller.category
-                            color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.14) : (catMouse.containsMouse ? root.cHover : "transparent")
-                            border.color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.3) : "transparent"
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                            Behavior on border.color { ColorAnimation { duration: 120 } }
-
+                            color: active ? root.a(root.cAccent, 0.13) : catMouse.containsMouse ? root.cHover : "transparent"
+                            Behavior on color { ColorAnimation { duration: 110 } }
                             Rectangle {
-                                visible: active
-                                width: s(3); height: s(18); radius: 2
-                                anchors.left: parent.left; anchors.leftMargin: s(6); anchors.verticalCenter: parent.verticalCenter
-                                gradient: Gradient { GradientStop { position:0; color: root.cAccent } GradientStop { position:1; color: root.cAccent2 } }
+                                visible: catDelegate.active
+                                width: s(3); height: s(16); radius: 2
+                                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                color: root.cAccent2
                             }
-
                             RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: s(14); anchors.rightMargin: s(10)
-                                Label { text: modelData.label; color: active ? root.cText : root.cMuted; font.pixelSize: s(12); font.bold: active; elide: Text.ElideRight; Layout.fillWidth: true }
-                                Rectangle {
-                                    implicitWidth: Math.max(s(24), cnt.implicitWidth + s(10)); height: s(20); radius: s(10)
-                                    color: active ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.2) : root.cPanelAlt
-                                    Label { id: cnt; anchors.centerIn: parent; text: modelData.count; color: active ? root.cAccent : root.cMuted; font.pixelSize: s(10); font.bold: true }
+                                anchors.fill: parent
+                                anchors.leftMargin: s(11); anchors.rightMargin: s(9)
+                                spacing: s(8)
+                                AppIcon {
+                                    readonly property string catKey: String(modelData.key)
+                                    name: catKey.indexOf("radio") === 0 ? "radio"
+                                        : catKey.indexOf("fav") === 0 ? "favourites"
+                                        : catKey === "tv" ? "tv"
+                                        : catKey.indexOf("sat:") === 0 || catKey.indexOf("chsat:") === 0
+                                          || catKey.indexOf("tpsat:") === 0 ? "satellite" : "all"
+                                    tone: catDelegate.active ? "accent" : ""
+                                    size: 14
+                                    opacity: catDelegate.active ? 1 : 0.72
+                                }
+                                Label {
+                                    text: modelData.label
+                                    color: catDelegate.active ? root.cText : root.cMuted
+                                    font.pixelSize: s(11)
+                                    font.bold: catDelegate.active
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                Label {
+                                    text: modelData.count
+                                    color: catDelegate.active ? root.cAccent : root.cDim
+                                    font.pixelSize: s(9)
                                 }
                             }
                             MouseArea {
-                                id: catMouse; anchors.fill: parent; hoverEnabled: true
+                                id: catMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onClicked: (mouse) => {
                                     categoryList.forceActiveFocus()
@@ -1074,45 +1321,142 @@ ApplicationWindow {
                                 }
                             }
                         }
+                        Label {
+                            anchors.centerIn: parent
+                            visible: categoryList.count === 0
+                            text: "No categories"
+                            color: root.cDim
+                            font.pixelSize: s(10)
+                        }
                     }
 
-                    Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft; Layout.topMargin: s(2); Layout.bottomMargin: s(2) }
 
-                    // Quick actions
-                    SectionLabel { text: "QUICK ACTIONS" }
-                    GridLayout {
-                        Layout.fillWidth: true; columns: 2; columnSpacing: s(6); rowSpacing: s(6)
-                        Repeater {
-                            model: [
-                                {t:"Validate", fn: function(){ validateDialog.text = controller.validate(); validateDialog.open() }},
-                                {t:"Export CSV", fn: function(){ exportDialog.open() }},
-                                {t:"Reload", fn: function(){ controller.reload() }},
-                                {t:"Renumber", fn: function(){ controller.renumber() }}
-                            ]
-                            delegate: Rectangle {
-                                Layout.fillWidth: true; height: s(32); radius: s(8)
-                                color: qaMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.18) : qaMa.containsMouse ? root.cHover : root.cPanelAlt
-                                border.color: root.cBorderSoft
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                                Label { anchors.centerIn: parent; text: modelData.t; color: root.cText; font.pixelSize: s(11) }
-                                MouseArea { id: qaMa; anchors.fill: parent; hoverEnabled: true; onClicked: modelData.fn() }
+                    SectionLabel { text: "TOOLS"; Layout.leftMargin: s(4) }
+                    SidebarAction {
+                        Layout.fillWidth: true
+                        label: "Validate file"; icon: "validate"
+                        onClicked: { validateDialog.text = controller.validate(); validateDialog.open() }
+                    }
+                    SidebarAction {
+                        Layout.fillWidth: true
+                        label: "Export CSV"; icon: "export"
+                        onClicked: exportDialog.open()
+                    }
+                    SidebarAction {
+                        Layout.fillWidth: true
+                        label: "Renumber"; icon: "renumber"
+                        onClicked: controller.renumber()
+                    }
+                    SidebarAction {
+                        Layout.fillWidth: true
+                        label: "Reload from disk"; icon: "reload"
+                        onClicked: controller.reload()
+                    }
+
+                    // Speed-style summary card
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: s(112)
+                        radius: s(12)
+                        color: root.cPanel
+                        border.width: 1
+                        border.color: root.cBorderSoft
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: s(12)
+                            spacing: s(4)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    text: "TOTAL CHANNELS"
+                                    color: root.cDim
+                                    font.pixelSize: s(8)
+                                    font.bold: true
+                                    font.letterSpacing: 1.1
+                                    Layout.fillWidth: true
+                                }
+                                AppIcon { name: "database"; size: 12; opacity: 0.55 }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: s(6)
+                                Label {
+                                    text: root.stat("channels")
+                                    color: root.cText
+                                    font.pixelSize: s(26)
+                                    font.bold: true
+                                }
+                                Label {
+                                    text: "channels"
+                                    color: root.cMuted
+                                    font.pixelSize: s(10)
+                                    Layout.alignment: Qt.AlignBottom
+                                    Layout.bottomMargin: s(4)
+                                }
+                                Item { Layout.fillWidth: true }
+                                Pill { text: root.visibleCount + " shown"; tint: root.cAccent2 }
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: s(4)
+                                radius: 2
+                                color: root.cPanelAlt
+                                Rectangle {
+                                    width: parent.width * (root.totalCount > 0 ? Math.max(0.02, root.visibleCount / root.totalCount) : 0)
+                                    height: parent.height
+                                    radius: 2
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: root.cAccent2 }
+                                        GradientStop { position: 1; color: root.cAccent }
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: s(10)
+                                Label { text: "T2-MI " + root.stat("t2miTransponders"); color: root.cMuted; font.pixelSize: s(9) }
+                                Label { text: "MULTI " + root.stat("multistreamTransponders"); color: root.cMuted; font.pixelSize: s(9) }
+                                Item { Layout.fillWidth: true }
+                                Label { text: root.stat("satellites") + " sats"; color: root.cDim; font.pixelSize: s(9) }
                             }
                         }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: s(2)
+                        spacing: s(7)
+                        Rectangle {
+                            width: s(7); height: s(7); radius: 4
+                            color: root.cGood
+                            SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.45; duration: 1100 } NumberAnimation { to: 1.0; duration: 1100 } }
+                        }
+                        Label { text: "Byte-exact CHL"; color: root.cMuted; font.pixelSize: s(9) }
+                        Item { Layout.fillWidth: true }
+                        Label { text: "v" + root.appVersion; color: root.cDim; font.pixelSize: s(9) }
                     }
                 }
             }
 
-            // Sidebar <-> main splitter
+            // Sidebar splitter
             Rectangle {
-                Layout.preferredWidth: s(8)
+                Layout.preferredWidth: s(6)
                 Layout.fillHeight: true
-                radius: s(4)
-                color: sidebarSplitMa.containsMouse || sidebarSplitMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.18) : "transparent"
-                Rectangle { anchors.centerIn: parent; width: s(2); height: s(42); radius: 1; color: sidebarSplitMa.containsMouse || sidebarSplitMa.pressed ? root.cAccent : root.cBorderSoft }
+                color: sidebarSplitMa.containsMouse || sidebarSplitMa.pressed ? root.a(root.cAccent, 0.16) : "transparent"
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: s(2); height: s(38); radius: 1
+                    color: sidebarSplitMa.containsMouse || sidebarSplitMa.pressed ? root.cAccent : "transparent"
+                }
                 MouseArea {
                     id: sidebarSplitMa
-                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SplitHCursor
-                    property real startX: 0; property real startW: 0
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.SplitHCursor
+                    property real startX: 0
+                    property real startW: 0
                     onPressed: (mouse) => { startX = mapToItem(root.contentItem, mouse.x, 0).x; startW = sidebarPanel.Layout.preferredWidth }
                     onPositionChanged: (mouse) => {
                         if (!pressed) return
@@ -1122,469 +1466,934 @@ ApplicationWindow {
                 }
             }
 
-            // ── Table + summary area ───────────────────────────────
-            GlassPanel {
+            // Main pane
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.minimumHeight: s(300)
-                pad: 0
+                clip: true
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: s(12)
-                    spacing: s(10)
+                    anchors.leftMargin: s(20)
+                    anchors.rightMargin: s(20)
+                    anchors.topMargin: s(16)
+                    anchors.bottomMargin: s(12)
+                    spacing: s(12)
 
-                    // Toolbar row
+                    // Header
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: s(6)
+                        Layout.preferredHeight: s(54)
+                        spacing: s(12)
 
-                        Repeater {
-                            model: [
-                                {ic:"↶", tip:"Undo", en: controller.canUndo, fn:function(){ controller.undo() }},
-                                {ic:"↷", tip:"Redo", en: controller.canRedo, fn:function(){ controller.redo() }},
-                                {ic:"＋", tip:"Add", en: true, fn:function(){ addMenu.open() }},
-                                {ic:"✎", tip:"Edit", en: controller.hasSelection, fn:function(){ root.openEdit() }},
-                                {ic:"⎘", tip:"Duplicate", en: controller.hasSelection, fn:function(){ controller.duplicateSelection() }},
-                                {ic:"🗑", tip:"Delete", en: controller.hasSelection, fn:function(){ controller.deleteSelection() }, danger:true}
-                            ]
-                            delegate: IconBtn { icon: modelData.ic; tip: modelData.tip; enabled: modelData.en; danger: modelData.danger || false; onClicked: modelData.fn() }
+                        ColumnLayout {
+                            spacing: s(1)
+                            RowLayout {
+                                spacing: s(8)
+                                Rectangle {
+                                    width: s(26); height: s(26); radius: s(8)
+                                    color: root.a(root.cAccent, 0.14)
+                                    AppIcon {
+                                        anchors.centerIn: parent
+                                        name: controller.mode === 0 ? "channels" : controller.mode === 1 ? "transponders" : "favourites"
+                                        tone: "accent"
+                                        size: 15
+                                    }
+                                }
+                                Label {
+                                    text: root.modeName()
+                                    color: root.cText
+                                    font.pixelSize: s(20)
+                                    font.bold: true
+                                    font.letterSpacing: -0.2
+                                }
+                                Pill {
+                                    text: root.visibleCount + " items"
+                                    tint: root.cAccent2
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                            }
+                            Label {
+                                text: (root.categoryLabel.length > 0 ? root.categoryLabel : "All") +
+                                      " · " + root.totalCount + " total" +
+                                      (controller.hasSelection ? " · " + root.visibleCount + " visible" : "")
+                                color: root.cMuted
+                                font.pixelSize: s(10)
+                            }
                         }
-
-                        IconBtn { icon: "⇅"; tip: "Sort channels"; visible: controller.mode === 0; onClicked: sortChannelsMenu.popup() }
 
                         Item { Layout.fillWidth: true }
 
-                        // Search
+                        // Mode switcher
                         Rectangle {
-                            Layout.preferredWidth: s(340); height: s(36); radius: s(10)
-                            color: root.cPanelAlt; border.color: searchField.activeFocus ? root.cAccent : root.cBorderSoft
-                            Behavior on border.color { ColorAnimation { duration: 150 } }
-                            RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: s(10); anchors.rightMargin: s(10); spacing: s(6)
-                                Label { text: "⌕"; color: root.cMuted; font.pixelSize: s(14) }
-                                TextField {
-                                    id: searchField
-                                    Layout.fillWidth: true; Layout.fillHeight: true
-                                    placeholderText: "Search name, provider, frequency..."
-                                    text: controller.searchText
-                                    onTextEdited: controller.setSearchText(text)
-                                    background: null; color: root.cText; font.pixelSize: s(12)
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                Label { visible: searchField.text.length > 0; text: "✕"; color: clearMa.containsMouse ? root.cDanger : root.cMuted; font.pixelSize: s(12)
-                                    MouseArea { id: clearMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; onClicked: { searchField.text=""; controller.setSearchText("") } } }
-                            }
-                        }
-
-                        Pill { text: String(controller.visibleCount) + " rows"; tint: root.cAccent }
-                    }
-
-                    // Table header
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: s(38)
-                        radius: s(10)
-                        color: root.cPanelAlt
-                        border.color: root.cBorderSoft
-                        clip: true
-
-                        Flickable {
-                            id: headerFlick
-                            anchors.fill: parent
-                            contentWidth: root.tableContentWidth
-                            contentHeight: height
-                            clip: true
-                            interactive: false
-                            contentX: tableView.contentX
-
+                            implicitHeight: s(38)
+                            implicitWidth: modeRow.implicitWidth + s(8)
+                            radius: s(10)
+                            color: root.cPanel
+                            border.width: 1
+                            border.color: root.cBorderSoft
                             Row {
-                                id: headerRow
-                                height: parent.height
-                                width: root.tableContentWidth
-
+                                id: modeRow
+                                anchors.centerIn: parent
+                                spacing: s(2)
                                 Repeater {
-                                    id: headerRepeater
-                                    model: root.colLabels
+                                    model: [
+                                        {k: 0, t: "Channels", i: "channels"},
+                                        {k: 1, t: "Transponders", i: "transponders"},
+                                        {k: 2, t: "Favourites", i: "favourites"}
+                                    ]
                                     delegate: Rectangle {
-                                        id: hdrCell
-                                        width: root.colW(index, root.colLabels, root.tableAvailableWidth)
-                                        height: headerRow.height
-                                        color: headerMouse.containsMouse ? root.cHover : "transparent"
-                                        radius: s(8)
-                                        property int colIndex: index
-                                        readonly property bool sorted: controller.sortColumn === colIndex
-
-                                        Rectangle {
-                                            visible: sorted
-                                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                            anchors.leftMargin: s(6); anchors.rightMargin: s(6)
-                                            height: s(2); radius: 1
-                                            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position:0; color: root.cAccent } GradientStop { position:1; color: root.cAccent2 } }
-                                        }
-
+                                        id: modePill
+                                        property bool active: controller.mode === modelData.k
+                                        width: modeLabel.implicitWidth + s(30)
+                                        height: s(32); radius: s(8)
+                                        color: active ? root.a(root.cAccent, 0.16) : modeMa.containsMouse ? root.cHover : "transparent"
+                                        border.width: active ? 1 : 0
+                                        border.color: root.a(root.cAccent, 0.32)
+                                        Behavior on color { ColorAnimation { duration: 120 } }
                                         Row {
-                                            anchors.left: parent.left; anchors.leftMargin: s(10); anchors.right: resizeHandle.left
-                                            anchors.verticalCenter: parent.verticalCenter; spacing: s(4)
-                                            Label { text: modelData; color: sorted ? root.cAccent : root.cMuted; font.pixelSize: s(11); font.bold: true; elide: Text.ElideRight }
-                                            Label { visible: sorted; text: controller.sortOrder === 0 ? "▲" : "▼"; color: root.cAccent; font.pixelSize: s(9) }
-                                        }
-
-                                        MouseArea { id: headerMouse; anchors.fill: parent; anchors.rightMargin: s(8); hoverEnabled: true; onClicked: controller.sortByColumn(colIndex) }
-
-                                        Rectangle {
-                                            id: resizeHandle
-                                            width: s(8); anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
-                                            color: "transparent"
-                                            Rectangle { anchors.centerIn: parent; width: 1; height: parent.height - s(12); color: resizeMa.containsMouse || resizeMa.pressed ? root.cAccent : root.cBorderSoft }
-                                            MouseArea {
-                                                id: resizeMa; anchors.fill: parent; anchors.margins: -2
-                                                hoverEnabled: true; cursorShape: Qt.SplitHCursor
-                                                property real startX: 0; property real startW: 0
-                                                onPressed: (mouse) => { startX = resizeMa.mapToItem(headerRow, mouse.x, 0).x; startW = hdrCell.width }
-                                                onPositionChanged: (mouse) => {
-                                                    if (!pressed) return
-                                                    var cur = resizeMa.mapToItem(headerRow, mouse.x, 0).x
-                                                    root.setColW(colIndex, startW + (cur - startX))
-                                                }
-                                                onDoubleClicked: root.clearColW(colIndex)
-                                                ToolTip.visible: containsMouse
-                                                ToolTip.text: "Drag to resize · double-click to reset"
-                                                ToolTip.delay: 700
+                                            anchors.centerIn: parent
+                                            spacing: s(6)
+                                            AppIcon {
+                                                name: modelData.i
+                                                tone: modePill.active ? "accent" : ""
+                                                size: 13
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                opacity: modePill.active ? 1 : 0.62
+                                            }
+                                            Label {
+                                                id: modeLabel
+                                                text: modelData.t
+                                                color: modePill.active ? root.cAccent : root.cMuted
+                                                font.pixelSize: s(11)
+                                                font.bold: modePill.active
+                                                anchors.verticalCenter: parent.verticalCenter
                                             }
                                         }
-                                        Behavior on color { ColorAnimation { duration: 120 } }
+                                        MouseArea { id: modeMa; anchors.fill: parent; hoverEnabled: true; onClicked: root.selectMode(modelData.k) }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Table body
+                    // Context banner
                     Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: s(62)
+                        radius: s(13)
+                        color: root.darkMode ? root.a(root.cAccent, 0.11) : root.a(root.cAccent, 0.07)
+                        border.width: 1
+                        border.color: root.a(root.cAccent, 0.24)
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: root.a(root.cAccent, 0.12) }
+                                GradientStop { position: 0.55; color: "transparent" }
+                                GradientStop { position: 1; color: root.a(root.cAccent2, 0.08) }
+                            }
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: s(14); anchors.rightMargin: s(14)
+                            spacing: s(11)
+                            Rectangle {
+                                width: s(34); height: s(34); radius: s(10)
+                                color: root.a(controller.filePath.length > 0 ? root.cGood : root.cAccent, 0.16)
+                                AppIcon {
+                                    anchors.centerIn: parent
+                                    name: controller.filePath.length > 0 ? "check-circle" : "sparkles"
+                                    tone: "accent"
+                                    size: 18
+                                }
+                            }
+                            ColumnLayout {
+                                spacing: s(1)
+                                Label {
+                                    text: controller.filePath.length > 0
+                                          ? "Byte-exact editing is active"
+                                          : "Open a CHL file to get started"
+                                    color: root.cText
+                                    font.pixelSize: s(12)
+                                    font.bold: true
+                                }
+                                Label {
+                                    text: controller.filePath.length > 0
+                                          ? controller.fileName + " · " + root.stat("channels") + " channels · "
+                                            + root.stat("transponders") + " transponders · " + root.stat("satellites") + " satellites"
+                                          : "Drop a .chl file anywhere, or browse to edit channels, transponders and favourites."
+                                    color: root.cMuted
+                                    font.pixelSize: s(10)
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
+                            Pill {
+                                visible: controller.filePath.length > 0
+                                text: root.stat("t2miTransponders") + " T2-MI"
+                                tint: root.cAccent2
+                            }
+                            GhostButton {
+                                visible: controller.filePath.length > 0
+                                text: "Validate"
+                                icon: "validate"
+                                accent: true
+                                onClicked: { validateDialog.text = controller.validate(); validateDialog.open() }
+                            }
+                            PrimaryButton {
+                                visible: controller.filePath.length === 0
+                                text: "Open file"
+                                icon: "open"
+                                onClicked: root.openWithSystemDialog()
+                            }
+                        }
+                    }
+
+                    // Table card + inspector
+                    RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.minimumHeight: s(220)
-                        radius: s(12)
-                        color: Qt.rgba(root.cPanel.r, root.cPanel.g, root.cPanel.b, 0.72)
-                        border.color: root.cBorderSoft
-                        clip: true
+                        spacing: s(12)
 
-                        ListView {
-                            id: tableView
-                            anchors.fill: parent
-                            anchors.margins: s(4)
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            radius: s(14)
+                            color: root.cPanel
+                            border.width: 1
+                            border.color: root.cBorderSoft
                             clip: true
-                            model: controller.tableModel
-                            spacing: s(2)
-                            boundsBehavior: Flickable.StopAtBounds
-                            reuseItems: false
-                            currentIndex: -1
-                            property int selAnchor: -1
-                            readonly property real pageStep: Math.max(1, Math.floor(height / s(38)))
-                            focus: true
-                            activeFocusOnTab: true
-                            flickableDirection: Flickable.HorizontalAndVerticalFlick
-                            contentWidth: root.tableContentWidth
-                            onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) {
-                                currentIndex = 0; selAnchor = 0; controller.selectRows([0])
-                            }
 
-                            ScrollBar.vertical: ScrollBar { id: vbar; policy: ScrollBar.AlwaysOn; minimumSize: 0.05; active: true }
-                            ScrollBar.horizontal: ScrollBar { id: hbar; policy: tableView.contentWidth > tableView.width + 2 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded; minimumSize: 0.1 }
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 0
 
-                            // Move the current row and keep the viewport in sync. With
-                            // extend == true the selection grows from the anchor row to
-                            // the new row (Shift+Arrow), otherwise only the new row is
-                            // selected and becomes the fresh anchor.
-                            function moveSel(delta, extend) {
-                                if (count <= 0) return
-                                var base = currentIndex < 0 ? firstSelectedRow() : currentIndex
-                                if (base < 0) base = 0
-                                var next = Math.max(0, Math.min(count - 1, base + delta))
-                                if (next === currentIndex && !extend) return
-                                currentIndex = next
-                                if (extend && selAnchor >= 0) {
-                                    var lo = Math.min(selAnchor, next)
-                                    var hi = Math.max(selAnchor, next)
-                                    var rows = []
-                                    for (var i = lo; i <= hi; i++) rows.push(i)
-                                    controller.selectRows(rows)
-                                } else {
-                                    selAnchor = next
-                                    controller.selectRows([next])
-                                }
-                                currentIndex = next
-                                positionViewAtIndex(next, ListView.Contain)
-                            }
-                            function selectAt(index, extend) {
-                                if (count <= 0) return
-                                var next = Math.max(0, Math.min(count - 1, index))
-                                currentIndex = next
-                                if (extend && selAnchor >= 0) {
-                                    var lo = Math.min(selAnchor, next)
-                                    var hi = Math.max(selAnchor, next)
-                                    var rows = []
-                                    for (var i = lo; i <= hi; i++) rows.push(i)
-                                    controller.selectRows(rows)
-                                } else {
-                                    selAnchor = next
-                                    controller.selectRows([next])
-                                }
-                                currentIndex = next
-                                positionViewAtIndex(next, ListView.Contain)
-                            }
-                            function scrollHorizontal(delta) {
-                                contentX = Math.max(0, Math.min(contentWidth - width, contentX + delta))
-                            }
-                            Keys.onPressed: (event) => {
-                                var shift = (event.modifiers & Qt.ShiftModifier) !== 0
-                                var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-                                if (event.key === Qt.Key_Up) { moveSel(-1, shift); event.accepted = true }
-                                else if (event.key === Qt.Key_Down) { moveSel(1, shift); event.accepted = true }
-                                else if (event.key === Qt.Key_PageUp) { moveSel(-pageStep, shift); event.accepted = true }
-                                else if (event.key === Qt.Key_PageDown) { moveSel(pageStep, shift); event.accepted = true }
-                                else if (event.key === Qt.Key_Home) {
-                                    if (ctrl) { contentX = 0 }
-                                    else { selectAt(0, shift); positionViewAtBeginning() }
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_End) {
-                                    if (ctrl) { contentX = Math.max(0, contentWidth - width) }
-                                    else { selectAt(count - 1, shift); positionViewAtEnd() }
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_Left) {
-                                    scrollHorizontal(shift ? -s(160) : -s(48)); event.accepted = true
-                                } else if (event.key === Qt.Key_Right) {
-                                    scrollHorizontal(shift ? s(160) : s(48)); event.accepted = true
-                                } else if (event.key === Qt.Key_Space) {
-                                    if (currentIndex >= 0 && currentIndex < count)
-                                        controller.selectRows([currentIndex])
-                                    event.accepted = true
-                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                    root.openEdit(); event.accepted = true
-                                }
-                            }
-                            Keys.onReleased: (event) => {
-                                if (event.key === Qt.Key_Up || event.key === Qt.Key_Down
-                                        || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown
-                                        || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                                    root.dataRev++
-                                }
-                            }
+                                // Table toolbar
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: s(50)
+                                    color: "transparent"
+                                    Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
 
-                            delegate: Rectangle {
-                                id: rowDelegate
-                                required property int index
-                                property int rowIndex: index
-                                width: root.tableContentWidth
-                                height: s(36)
-                                radius: s(8)
-                                property bool selected: { root.dataRev; return controller.isRowSelected(rowIndex) }
-                                property bool hovered: rowMouse.containsMouse
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: s(12); anchors.rightMargin: s(10)
+                                        spacing: s(4)
 
-                                color: selected ? root.cSelected : (hovered ? root.cHover : (rowIndex % 2 === 0 ? "transparent" : Qt.rgba(root.cPanelAlt.r, root.cPanelAlt.g, root.cPanelAlt.b, 0.45)))
-                                border.color: selected ? root.cAccent : "transparent"
-                                border.width: selected ? 1 : 0
+                                        IconButton { icon: "undo"; tip: "Undo (Ctrl+Z)"; iconSize: 15; enabled: controller.canUndo; onClicked: controller.undo() }
+                                        IconButton { icon: "redo"; tip: "Redo (Ctrl+Shift+Z)"; iconSize: 15; enabled: controller.canRedo; onClicked: controller.redo() }
+                                        Rectangle { width: 1; height: s(20); color: root.cBorderSoft; Layout.leftMargin: s(3); Layout.rightMargin: s(3) }
+                                        IconButton { icon: "add"; tip: "Add entry"; iconSize: 15; onClicked: addMenu.popup() }
+                                        IconButton { icon: "edit"; tip: "Edit (Enter)"; iconSize: 15; enabled: controller.hasSelection; onClicked: root.openEdit() }
+                                        IconButton { icon: "duplicate"; tip: "Duplicate (Ctrl+D)"; iconSize: 15; enabled: controller.hasSelection; onClicked: controller.duplicateSelection() }
+                                        IconButton { icon: "delete"; tip: "Delete"; iconSize: 15; danger: true; enabled: controller.hasSelection; onClicked: controller.deleteSelection() }
+                                        Rectangle { width: 1; height: s(20); color: root.cBorderSoft; Layout.leftMargin: s(3); Layout.rightMargin: s(3) }
+                                        IconButton { icon: "sort"; tip: "Sort"; iconSize: 15; visible: controller.mode === 0; onClicked: sortChannelsMenu.popup() }
+                                        IconButton { icon: "filter"; tip: "Stream tools"; iconSize: 15; onClicked: mainMenu.popup() }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        Label {
+                                            text: root.visibleCount + " of " + root.totalCount + " entries"
+                                            color: root.cDim
+                                            font.pixelSize: s(10)
+                                        }
+                                    }
+                                }
+
+                                // Column header
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: s(37)
+                                    color: root.cPanelAlt
+                                    clip: true
+
+                                    Flickable {
+                                        id: headerFlick
+                                        anchors.fill: parent
+                                        contentWidth: root.tableContentWidth
+                                        contentHeight: height
+                                        clip: true
+                                        interactive: false
+                                        contentX: tableView.contentX
+
+                                        Row {
+                                            id: headerRow
+                                            height: parent.height
+                                            width: root.tableContentWidth
+
+                                            Item { width: root.rowIconWidth; height: headerRow.height }
+
+                                            Repeater {
+                                                id: headerRepeater
+                                                model: root.colLabels
+                                                delegate: Rectangle {
+                                                    id: hdrCell
+                                                    width: root.colW(index, root.colLabels, root.tableAvailableWidth)
+                                                    height: headerRow.height
+                                                    color: headerMouse.containsMouse ? root.cHover : "transparent"
+                                                    radius: s(6)
+                                                    property int colIndex: index
+                                                    readonly property bool sorted: controller.sortColumn === colIndex
+
+                                                    Rectangle {
+                                                        visible: sorted
+                                                        anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                                        anchors.leftMargin: s(6); anchors.rightMargin: s(6)
+                                                        height: s(2); radius: 1
+                                                        color: root.cAccent
+                                                    }
+
+                                                    Row {
+                                                        id: headerContent
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        x: root.centeredColumn(colIndex)
+                                                           ? Math.max(s(4), (parent.width - width) / 2)
+                                                           : s(9)
+                                                        spacing: s(4)
+                                                        Label {
+                                                            text: modelData
+                                                            color: sorted ? root.cAccent : root.cDim
+                                                            font.pixelSize: s(9)
+                                                            font.bold: true
+                                                            font.letterSpacing: 0.7
+                                                            elide: Text.ElideRight
+                                                        }
+                                                        AppIcon {
+                                                            visible: sorted
+                                                            name: controller.sortOrder === 0 ? "chevron-up" : "chevron-down"
+                                                            tone: "accent"
+                                                            size: 10
+                                                        }
+                                                    }
+
+                                                    MouseArea {
+                                                        id: headerMouse
+                                                        anchors.fill: parent
+                                                        anchors.rightMargin: s(8)
+                                                        hoverEnabled: true
+                                                        onClicked: controller.sortByColumn(colIndex)
+                                                    }
+
+                                                    Rectangle {
+                                                        id: resizeHandle
+                                                        width: s(8)
+                                                        anchors.right: parent.right
+                                                        anchors.top: parent.top
+                                                        anchors.bottom: parent.bottom
+                                                        color: "transparent"
+                                                        Rectangle {
+                                                            anchors.centerIn: parent
+                                                            width: 1
+                                                            height: parent.height - s(12)
+                                                            color: resizeMa.containsMouse || resizeMa.pressed ? root.cAccent : root.cBorderSoft
+                                                        }
+                                                        MouseArea {
+                                                            id: resizeMa
+                                                            anchors.fill: parent
+                                                            anchors.margins: -s(2)
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.SplitHCursor
+                                                            property real startX: 0
+                                                            property real startW: 0
+                                                            onPressed: (mouse) => { startX = resizeMa.mapToItem(headerRow, mouse.x, 0).x; startW = hdrCell.width }
+                                                            onPositionChanged: (mouse) => {
+                                                                if (!pressed) return
+                                                                var cur = resizeMa.mapToItem(headerRow, mouse.x, 0).x
+                                                                root.setColW(colIndex, startW + (cur - startX))
+                                                            }
+                                                            onDoubleClicked: root.clearColW(colIndex)
+                                                            ToolTip.visible: containsMouse
+                                                            ToolTip.text: "Drag to resize · double-click to reset"
+                                                            ToolTip.delay: 700
+                                                        }
+                                                    }
+                                                    Behavior on color { ColorAnimation { duration: 110 } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Table body
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    Layout.minimumHeight: s(200)
+                                    color: "transparent"
+                                    clip: true
+
+                                    ListView {
+                                        id: tableView
+                                        anchors.fill: parent
+                                        anchors.margins: s(4)
+                                        clip: true
+                                        model: controller.tableModel
+                                        spacing: s(1)
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        reuseItems: false
+                                        currentIndex: -1
+                                        property int selAnchor: -1
+                                        readonly property real pageStep: Math.max(1, Math.floor(height / s(44)))
+                                        focus: true
+                                        activeFocusOnTab: true
+                                        flickableDirection: Flickable.HorizontalAndVerticalFlick
+                                        contentWidth: root.tableContentWidth
+                                        onActiveFocusChanged: if (activeFocus && currentIndex < 0 && count > 0) {
+                                            currentIndex = 0; selAnchor = 0; controller.selectRows([0])
+                                        }
+
+                                        ScrollBar.vertical: ScrollBar {
+                                            id: vbar
+                                            policy: ScrollBar.AlwaysOn
+                                            minimumSize: 0.05
+                                            contentItem: Rectangle { implicitWidth: s(6); radius: 3; color: root.a(root.cMuted, 0.28) }
+                                            background: Item { }
+                                        }
+                                        ScrollBar.horizontal: ScrollBar {
+                                            id: hbar
+                                            policy: tableView.contentWidth > tableView.width + 2 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                                            minimumSize: 0.1
+                                            contentItem: Rectangle { implicitHeight: s(6); radius: 3; color: root.a(root.cMuted, 0.28) }
+                                            background: Item { }
+                                        }
+
+                                        function moveSel(delta, extend) {
+                                            if (count <= 0) return
+                                            var base = currentIndex < 0 ? root.firstSelectedRow() : currentIndex
+                                            if (base < 0) base = 0
+                                            var next = Math.max(0, Math.min(count - 1, base + delta))
+                                            if (next === currentIndex && !extend) return
+                                            currentIndex = next
+                                            if (extend && selAnchor >= 0) {
+                                                var lo = Math.min(selAnchor, next)
+                                                var hi = Math.max(selAnchor, next)
+                                                var rows = []
+                                                for (var i = lo; i <= hi; i++) rows.push(i)
+                                                controller.selectRows(rows)
+                                            } else {
+                                                selAnchor = next
+                                                controller.selectRows([next])
+                                            }
+                                            currentIndex = next
+                                            positionViewAtIndex(next, ListView.Contain)
+                                        }
+                                        function selectAt(index, extend) {
+                                            if (count <= 0) return
+                                            var next = Math.max(0, Math.min(count - 1, index))
+                                            currentIndex = next
+                                            if (extend && selAnchor >= 0) {
+                                                var lo = Math.min(selAnchor, next)
+                                                var hi = Math.max(selAnchor, next)
+                                                var rows = []
+                                                for (var i = lo; i <= hi; i++) rows.push(i)
+                                                controller.selectRows(rows)
+                                            } else {
+                                                selAnchor = next
+                                                controller.selectRows([next])
+                                            }
+                                            currentIndex = next
+                                            positionViewAtIndex(next, ListView.Contain)
+                                        }
+                                        function scrollHorizontal(delta) {
+                                            contentX = Math.max(0, Math.min(contentWidth - width, contentX + delta))
+                                        }
+                                        Keys.onPressed: (event) => {
+                                            var shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                                            var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                                            if (event.key === Qt.Key_Up) { moveSel(-1, shift); event.accepted = true }
+                                            else if (event.key === Qt.Key_Down) { moveSel(1, shift); event.accepted = true }
+                                            else if (event.key === Qt.Key_PageUp) { moveSel(-pageStep, shift); event.accepted = true }
+                                            else if (event.key === Qt.Key_PageDown) { moveSel(pageStep, shift); event.accepted = true }
+                                            else if (event.key === Qt.Key_Home) {
+                                                if (ctrl) { contentX = 0 }
+                                                else { selectAt(0, shift); positionViewAtBeginning() }
+                                                event.accepted = true
+                                            } else if (event.key === Qt.Key_End) {
+                                                if (ctrl) { contentX = Math.max(0, contentWidth - width) }
+                                                else { selectAt(count - 1, shift); positionViewAtEnd() }
+                                                event.accepted = true
+                                            } else if (event.key === Qt.Key_Left) {
+                                                scrollHorizontal(shift ? -s(160) : -s(48)); event.accepted = true
+                                            } else if (event.key === Qt.Key_Right) {
+                                                scrollHorizontal(shift ? s(160) : s(48)); event.accepted = true
+                                            } else if (event.key === Qt.Key_Space) {
+                                                if (currentIndex >= 0 && currentIndex < count)
+                                                    controller.selectRows([currentIndex])
+                                                event.accepted = true
+                                            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                                                root.openEdit(); event.accepted = true
+                                            }
+                                        }
+                                        Keys.onReleased: (event) => {
+                                            if (event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                                                    || event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown
+                                                    || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                                                root.dataRev++
+                                            }
+                                        }
+
+                                        delegate: Rectangle {
+                                            id: rowDelegate
+                                            required property int index
+                                            property int rowIndex: index
+                                            width: root.tableContentWidth
+                                            height: s(44)
+                                            radius: s(8)
+                                            property bool selected: { root.dataRev; return controller.isRowSelected(rowIndex) }
+                                            property bool hovered: rowMouse.containsMouse
+
+                                            color: selected ? root.cSelected
+                                                 : hovered ? root.cHover
+                                                 : (rowIndex % 2 === 0 ? "transparent" : root.a(root.cPanelAlt, 0.4))
+                                            border.width: selected ? 1 : 0
+                                            border.color: selected ? root.a(root.cAccent, 0.55) : "transparent"
+
+                                            Rectangle {
+                                                visible: rowDelegate.selected
+                                                width: s(3); height: parent.height - s(12); radius: 2
+                                                anchors.left: parent.left; anchors.leftMargin: s(3); anchors.verticalCenter: parent.verticalCenter
+                                                color: root.cAccent
+                                            }
+
+                                            Row {
+                                                anchors.fill: parent
+
+                                                Item {
+                                                    width: root.rowIconWidth
+                                                    height: rowDelegate.height
+                                                    Rectangle {
+                                                        width: s(26); height: s(26); radius: s(8)
+                                                        anchors.left: parent.left; anchors.leftMargin: s(9)
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        color: root.a(root.rowTint(rowDelegate.rowIndex), 0.12)
+                                                        border.width: 1
+                                                        border.color: root.a(root.rowTint(rowDelegate.rowIndex), 0.26)
+                                                        AppIcon {
+                                                            anchors.centerIn: parent
+                                                            name: root.rowIcon(rowDelegate.rowIndex)
+                                                            tone: "accent"
+                                                            size: 14
+                                                        }
+                                                    }
+                                                }
+
+                                                Repeater {
+                                                    model: root.colLabels.length
+                                                    delegate: Item {
+                                                        property int colIndex: index
+                                                        width: root.colW(colIndex, root.colLabels, root.tableAvailableWidth)
+                                                        height: rowDelegate.height
+                                                        Label {
+                                                            anchors.fill: parent
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            leftPadding: s(8); rightPadding: s(4)
+                                                            horizontalAlignment: root.centeredColumn(colIndex) ? Text.AlignHCenter : Text.AlignLeft
+                                                            text: { root.dataRev; return root.cell(rowDelegate.rowIndex, colIndex) }
+                                                            color: rowDelegate.selected ? root.cText
+                                                                 : root.primaryColumn(colIndex) ? root.cText : root.cMuted
+                                                            font.pixelSize: s(11)
+                                                            font.bold: root.primaryColumn(colIndex)
+                                                            elide: Text.ElideRight
+                                                            wrapMode: Text.NoWrap
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: rowMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                onClicked: (mouse) => {
+                                                    tableView.forceActiveFocus()
+                                                    var row = rowDelegate.rowIndex
+                                                    if (mouse.button === Qt.RightButton) {
+                                                        if (!controller.isRowSelected(row)) {
+                                                            tableView.selAnchor = row
+                                                            controller.selectRows([row])
+                                                        }
+                                                        tableView.currentIndex = row
+                                                        root.dataRev++
+                                                        rowMenu.popup()
+                                                        return
+                                                    }
+                                                    if ((mouse.modifiers & Qt.ShiftModifier) !== 0 && tableView.selAnchor >= 0) {
+                                                        var lo = Math.min(tableView.selAnchor, row)
+                                                        var hi = Math.max(tableView.selAnchor, row)
+                                                        var rows = []
+                                                        for (var i = lo; i <= hi; i++) rows.push(i)
+                                                        controller.selectRows(rows)
+                                                    } else {
+                                                        tableView.selAnchor = row
+                                                        controller.selectRows([row])
+                                                    }
+                                                    tableView.currentIndex = row
+                                                    root.dataRev++
+                                                }
+                                                onDoubleClicked: {
+                                                    tableView.forceActiveFocus()
+                                                    tableView.selAnchor = rowDelegate.rowIndex
+                                                    controller.selectRows([rowDelegate.rowIndex])
+                                                    tableView.currentIndex = rowDelegate.rowIndex
+                                                    root.openEdit()
+                                                }
+                                            }
+                                        }
+
+                                    }
+
+                                    // Empty state illustration
+                                    Column {
+                                        anchors.centerIn: parent
+                                        width: parent.width
+                                        spacing: s(6)
+                                        visible: tableView.count === 0
+                                        Image {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            source: "assets/illustrations/empty.png"
+                                            sourceSize.width: s(260); sourceSize.height: s(181)
+                                            width: s(260); height: s(181)
+                                            smooth: true
+                                            opacity: 0.95
+                                        }
+                                        Label {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: controller.filePath.length === 0 ? "No file loaded" : "No entries to show"
+                                            color: root.cText
+                                            font.pixelSize: s(14)
+                                            font.bold: true
+                                        }
+                                        Label {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: Math.min(parent.width - s(40), s(420))
+                                            horizontalAlignment: Text.AlignHCenter
+                                            wrapMode: Text.Wrap
+                                            text: controller.filePath.length === 0
+                                                  ? "Open a .chl channel list or drop one anywhere in the window to begin."
+                                                  : (controller.searchText.length > 0
+                                                     ? "Nothing matches “" + controller.searchText + "”. Try a different search or clear the filter."
+                                                     : "This category is empty. Add an entry or pick another category.")
+                                            color: root.cMuted
+                                            font.pixelSize: s(10)
+                                        }
+                                        GhostButton {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: controller.searchText.length > 0 ? "Clear search" : "Open file"
+                                            icon: controller.searchText.length > 0 ? "close" : "open"
+                                            accent: true
+                                            onClicked: {
+                                                if (controller.searchText.length > 0) {
+                                                    searchField.text = ""
+                                                    controller.setSearchText("")
+                                                } else {
+                                                    root.openWithSystemDialog()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inspector
+                        Rectangle {
+                            id: inspectorPanel
+                            Layout.preferredWidth: s(312)
+                            Layout.minimumWidth: s(264)
+                            Layout.maximumWidth: s(380)
+                            Layout.fillHeight: true
+                            visible: controller.hasSelection && !root.inspectorHidden
+                            radius: s(14)
+                            color: root.cPanel
+                            border.width: 1
+                            border.color: root.cBorderSoft
+                            clip: true
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 0
 
                                 Rectangle {
-                                    visible: rowDelegate.selected
-                                    width: s(3); height: parent.height - s(10); radius: 2
-                                    anchors.left: parent.left; anchors.leftMargin: s(2); anchors.verticalCenter: parent.verticalCenter
-                                    color: root.cAccent
-                                }
-
-                                Row {
-                                    anchors.fill: parent
-                                    Repeater {
-                                        model: root.colLabels.length
-                                        delegate: Item {
-                                            property int colIndex: index
-                                            width: root.colW(colIndex, root.colLabels, root.tableAvailableWidth)
-                                            height: rowDelegate.height
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: s(58)
+                                    color: "transparent"
+                                    Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: s(14); anchors.rightMargin: s(10)
+                                        spacing: s(8)
+                                        Rectangle {
+                                            width: s(6); height: s(6); radius: 3
+                                            color: root.cAccent
+                                            SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.35; duration: 950 } NumberAnimation { to: 1.0; duration: 950 } }
+                                        }
+                                        ColumnLayout {
+                                            spacing: 0
+                                            Label { text: "DETAILS"; color: root.cDim; font.pixelSize: s(8); font.bold: true; font.letterSpacing: 1.2 }
                                             Label {
-                                                anchors.fill: parent
-                                                verticalAlignment: Text.AlignVCenter
-                                                leftPadding: s(8); rightPadding: s(4)
-                                                text: { root.dataRev; return root.cell(rowDelegate.rowIndex, colIndex) }
+                                                text: root.selectedTitle()
                                                 color: root.cText
                                                 font.pixelSize: s(12)
+                                                font.bold: true
                                                 elide: Text.ElideRight
-                                                wrapMode: Text.NoWrap
+                                                Layout.fillWidth: true
                                             }
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        IconButton {
+                                            icon: "close"; tip: "Hide details"; iconSize: 13
+                                            onClicked: root.inspectorHidden = true
                                         }
                                     }
                                 }
 
-                                MouseArea {
-                                    id: rowMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onClicked: (mouse) => {
-                                        tableView.forceActiveFocus()
-                                        var row = rowDelegate.rowIndex
-                                        if (mouse.button === Qt.RightButton) {
-                                            if (!controller.isRowSelected(row)) {
-                                                tableView.selAnchor = row
-                                                controller.selectRows([row])
-                                            }
-                                            tableView.currentIndex = row
-                                            root.dataRev++
-                                            rowMenu.popup()
-                                            return
-                                        }
-                                        if ((mouse.modifiers & Qt.ShiftModifier) !== 0 && tableView.selAnchor >= 0) {
-                                            var lo = Math.min(tableView.selAnchor, row)
-                                            var hi = Math.max(tableView.selAnchor, row)
-                                            var rows = []
-                                            for (var i = lo; i <= hi; i++) rows.push(i)
-                                            controller.selectRows(rows)
-                                        } else {
-                                            tableView.selAnchor = row
-                                            controller.selectRows([row])
-                                        }
-                                        tableView.currentIndex = row
-                                        root.dataRev++
+                                Flickable {
+                                    id: inspectorFlick
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    clip: true
+                                    contentWidth: width
+                                    contentHeight: inspectorColumn.implicitHeight
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    ScrollBar.vertical: ScrollBar {
+                                        policy: ScrollBar.AsNeeded
+                                        minimumSize: 0.15
+                                        contentItem: Rectangle { implicitWidth: s(5); radius: 3; color: root.a(root.cMuted, 0.28) }
+                                        background: Item { }
                                     }
-                                    onDoubleClicked: {
-                                        tableView.forceActiveFocus()
-                                        tableView.selAnchor = rowDelegate.rowIndex
-                                        controller.selectRows([rowDelegate.rowIndex])
-                                        tableView.currentIndex = rowDelegate.rowIndex
-                                        root.openEdit()
+
+                                    Column {
+                                        id: inspectorColumn
+                                        width: inspectorFlick.width
+                                        topPadding: s(8)
+                                        bottomPadding: s(8)
+                                        spacing: 0
+
+                                        Repeater {
+                                            id: inspectorRepeater
+                                            function refresh() {
+                                                var row = root.firstSelectedRow()
+                                                if (row < 0) { model = []; return }
+                                                var obj = controller.rowDetails(row)
+                                                var priority = (controller.mode === 0)
+                                                    ? ["Name","Provider","Freq","SR","FEC","Pol","SatIndex","TPIndex","SID","PmtPID","VideoPID","PcrPID","TVType","VideoType","CA","Lock","Skip","Hide","t2miPg","t2miPlpId","t2miPayloadPid","Index"]
+                                                    : (controller.mode === 1)
+                                                        ? ["Freq","SR","FEC","Pol","SatIndex","plsNumber","msTp","msIsid","tsnTp","tsnId","Index"]
+                                                        : ["Name","Index"]
+                                                var out = []
+                                                var seen = {}
+                                                for (var i = 0; i < priority.length; i++) {
+                                                    var k = priority[i]
+                                                    if (obj[k] !== undefined) { out.push({key: k, value: String(obj[k])}); seen[k] = true }
+                                                }
+                                                for (var k2 in obj) {
+                                                    if (seen[k2] || k2 === "type" || k2 === "Type") continue
+                                                    out.push({key: k2, value: String(obj[k2])})
+                                                }
+                                                model = out
+                                            }
+                                            model: []
+
+                                            delegate: Item {
+                                                width: inspectorColumn.width
+                                                height: s(38)
+                                                property bool first: index === 0
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: s(14); anchors.rightMargin: s(14)
+                                                    spacing: s(8)
+                                                    Label {
+                                                        text: modelData.key
+                                                        color: first ? root.cAccent : root.cDim
+                                                        font.pixelSize: s(9)
+                                                        font.bold: first
+                                                        font.letterSpacing: 0.3
+                                                        elide: Text.ElideRight
+                                                        Layout.preferredWidth: s(104)
+                                                    }
+                                                    Label {
+                                                        text: modelData.value
+                                                        color: root.cText
+                                                        font.pixelSize: s(11)
+                                                        font.bold: first
+                                                        elide: Text.ElideRight
+                                                        horizontalAlignment: Text.AlignRight
+                                                        Layout.fillWidth: true
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                                                    anchors.leftMargin: s(14); anchors.rightMargin: s(14)
+                                                    height: 1; color: root.cBorderSoft; opacity: 0.7
+                                                }
+                                            }
+                                        }
+
+                                        Label {
+                                            visible: inspectorRepeater.count === 0
+                                            width: parent.width - s(28)
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            topPadding: s(18)
+                                            text: "Select a row to inspect channel, transponder or satellite details."
+                                            color: root.cMuted
+                                            font.pixelSize: s(10)
+                                            wrapMode: Text.Wrap
+                                            horizontalAlignment: Text.AlignHCenter
+                                        }
                                     }
                                 }
-                            }
 
-                            Label {
-                                anchors.centerIn: parent
-                                visible: tableView.count === 0
-                                text: "No entries match the current filter"
-                                color: root.cMuted; font.pixelSize: s(13)
-                            }
-                        }
-                    }
-
-                    // Inspector splitter
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: s(8)
-                        radius: s(4)
-                        color: inspectorSplitMa.containsMouse || inspectorSplitMa.pressed ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.18) : "transparent"
-                        Rectangle { anchors.centerIn: parent; width: s(42); height: s(2); radius: 1; color: inspectorSplitMa.containsMouse || inspectorSplitMa.pressed ? root.cAccent : root.cBorderSoft }
-                        MouseArea {
-                            id: inspectorSplitMa
-                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.SplitVCursor
-                            property real startY: 0; property real startH: 0
-                            onPressed: (mouse) => { startY = mapToItem(root.contentItem, 0, mouse.y).y; startH = inspectorPanel.Layout.preferredHeight }
-                            onPositionChanged: (mouse) => {
-                                if (!pressed) return
-                                var cur = mapToItem(root.contentItem, 0, mouse.y).y
-                                controller.setInspectorHeight((startH - (cur - startY)) / ui)
-                            }
-                        }
-                    }
-
-                    // Summary / inspector panel
-                    Rectangle {
-                        id: inspectorPanel
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.max(s(120), Math.min(s(520), controller.inspectorHeight * ui))
-                        Layout.minimumHeight: s(120)
-                        Layout.maximumHeight: s(520)
-                        radius: s(12)
-                        color: root.cPanelAlt
-                        border.color: root.cBorderSoft
-                        clip: true
-
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: s(12)
-                            spacing: s(8)
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: s(8)
                                 Rectangle {
-                                    width: s(6); height: s(6); radius: 3; color: root.cAccent
-                                    SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.3; duration: 900 } NumberAnimation { to: 1.0; duration: 900 } }
-                                }
-                                SectionLabel { text: "DETAILS INSPECTOR" }
-                                Item { Layout.fillWidth: true }
-                                Pill { visible: controller.hasSelection; text: "Selected"; tint: root.cAccent2 }
-                            }
-
-                            Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft }
-
-                            Label {
-                                visible: inspectorRepeater.count === 0
-                                text: "Select a row to inspect channel, transponder, or satellite details."
-                                color: root.cMuted; font.pixelSize: s(12)
-                                Layout.fillWidth: true; Layout.fillHeight: true
-                                verticalAlignment: Text.AlignVCenter
-                            }
-
-                            Flickable {
-                                id: inspectorFlick
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                visible: inspectorRepeater.count > 0
-                                clip: true
-                                contentWidth: inspectorGrid.implicitWidth
-                                contentHeight: inspectorGrid.implicitHeight
-                                boundsBehavior: Flickable.StopAtBounds
-                                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded; minimumSize: 0.1 }
-                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; minimumSize: 0.2 }
-
-                                Grid {
-                                    id: inspectorGrid
-                                    rows: 2
-                                    rowSpacing: s(6)
-                                    columnSpacing: s(6)
-                                    flow: Grid.LeftToRight
-
-                                    Repeater {
-                                        id: inspectorRepeater
-                                        function refresh() {
-                                            var row = firstSelectedRow()
-                                            if (row < 0) { model = []; return }
-                                            var obj = controller.rowDetails(row)
-                                            var priority = (controller.mode === 0)
-                                                ? ["Name","Provider","Freq","SR","FEC","Pol","SatIndex","TPIndex","SID","PmtPID","VideoPID","PcrPID","TVType","VideoType","CA","Lock","Skip","Hide","t2miPg","t2miPlpId","t2miPayloadPid","Index"]
-                                                : (controller.mode === 1)
-                                                    ? ["Freq","SR","FEC","Pol","SatIndex","plsNumber","msTp","msIsid","tsnTp","tsnId","Index"]
-                                                    : ["Name","Index"]
-                                            var out = []
-                                            var seen = {}
-                                            for (var i = 0; i < priority.length; i++) {
-                                                var k = priority[i]
-                                                if (obj[k] !== undefined) { out.push({key: k, value: String(obj[k])}); seen[k] = true }
-                                            }
-                                            for (var k2 in obj) {
-                                                if (seen[k2] || k2 === "type" || k2 === "Type") continue
-                                                out.push({key: k2, value: String(obj[k2])})
-                                            }
-                                            model = out
-                                        }
-                                        model: []
-                                        delegate: Rectangle {
-                                            width: Math.max(s(96), Math.min(s(220), detailCol.implicitWidth + s(18)))
-                                            height: s(42)
-                                            radius: s(8)
-                                            color: root.cPanelAlt
-                                            border.color: index === 0 ? Qt.rgba(root.cAccent.r, root.cAccent.g, root.cAccent.b, 0.35) : root.cBorderSoft
-
-                                            Column {
-                                                id: detailCol
-                                                anchors.left: parent.left; anchors.right: parent.right
-                                                anchors.leftMargin: s(8); anchors.rightMargin: s(8)
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                spacing: s(1)
-                                                Label { text: modelData.key; color: index === 0 ? root.cAccent : root.cMuted; font.pixelSize: s(8); font.bold: true; font.letterSpacing: 0.4; elide: Text.ElideRight; width: parent.width }
-                                                Label { text: modelData.value; color: root.cText; font.pixelSize: s(11); elide: Text.ElideRight; width: parent.width }
-                                            }
-                                        }
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: s(38)
+                                    color: "transparent"
+                                    Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: s(14); anchors.rightMargin: s(14)
+                                        spacing: s(6)
+                                        AppIcon { name: "check-circle"; size: 12; opacity: 0.6 }
+                                        Label { text: "Changes stay byte-exact"; color: root.cDim; font.pixelSize: s(9); Layout.fillWidth: true; elide: Text.ElideRight }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Bottom status bar ─────────────────────────────────────────
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: s(34)
+            color: root.cBg1
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: s(18); anchors.rightMargin: s(16)
+                spacing: s(9)
+                Rectangle { width: s(6); height: s(6); radius: 3; color: root.cGood }
+                Label {
+                    text: root.visibleCount + " visible · " + root.totalCount + " total"
+                    color: root.cMuted
+                    font.pixelSize: s(9)
+                }
+                Rectangle { width: 1; height: s(12); color: root.cBorderSoft }
+                Label {
+                    text: controller.hasSelection ? "Selection active" : "No selection"
+                    color: root.cDim
+                    font.pixelSize: s(9)
+                }
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: controller.statusText
+                    color: root.cMuted
+                    font.pixelSize: s(9)
+                    elide: Text.ElideRight
+                    Layout.maximumWidth: s(320)
+                }
+                Item { Layout.fillWidth: true }
+                AppIcon { name: "file"; size: 12; opacity: 0.5 }
+                Label {
+                    text: controller.fileName
+                    color: root.cMuted
+                    font.pixelSize: s(9)
+                    elide: Text.ElideMiddle
+                    Layout.maximumWidth: s(220)
+                }
+                Rectangle { visible: controller.filePath.length > 0; width: 1; height: s(12); color: root.cBorderSoft }
+                Label {
+                    visible: controller.filePath.length > 0
+                    text: root.formatBytes(root.stat("fileSize"))
+                    color: root.cDim
+                    font.pixelSize: s(9)
+                }
+                Rectangle { width: 1; height: s(12); color: root.cBorderSoft }
+                AppIcon { name: "check-circle"; size: 12; opacity: 0.65 }
+                Label { text: "byte-exact"; color: root.cMuted; font.pixelSize: s(9) }
+            }
+        }
+    }
+
+    // ── Dialogs ───────────────────────────────────────────────────────
+    AppDialog {
+        id: validateDialog
+        property string text: ""
+        title: "Validation"
+        standardButtons: Dialog.Ok
+        width: Math.min(root.width * 0.68, 760)
+        contentItem: ScrollView {
+            implicitHeight: s(340)
+            clip: true
+            TextArea {
+                text: validateDialog.text
+                readOnly: true
+                wrapMode: Text.Wrap
+                color: root.cText
+                font.pixelSize: s(11)
+                background: Rectangle { color: root.cPanelAlt; radius: s(10) }
+            }
+        }
+    }
+
+    AppDialog {
+        id: editDialog
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        width: Math.min(root.width * 0.74, 980)
+        title: controller.mode === 0 ? "Edit Channel" : controller.mode === 1 ? "Edit Transponder" : "Edit Favourite"
+        onAccepted: root.applyEdit()
+        property var editKeys: []
+        onOpened: { editKeys = root.orderedEditKeys(root.editObj || {}); editLoader.active = true }
+        onClosed: { editLoader.active = false; editKeys = [] }
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: controller.mode === 0 ? "Edit channel parameters. Type fields are managed by the editor."
+                     : controller.mode === 1 ? "Edit transponder parameters (frequency, symbol rate, FEC, polarisation, multistream)."
+                     : "Edit favourite list details."
+                color: root.cMuted
+                font.pixelSize: s(10)
+            }
+            Loader {
+                id: editLoader
+                Layout.fillWidth: true
+                active: false
+                sourceComponent: ScrollView {
+                    implicitWidth: Math.min(root.width * 0.68, 920)
+                    implicitHeight: Math.min(root.height * 0.7, 620)
+                    clip: true
+                    contentWidth: availableWidth
+                    GridLayout {
+                        width: Math.max(parent.width - s(20), s(600))
+                        columns: 2
+                        columnSpacing: s(16)
+                        rowSpacing: s(10)
+                        Repeater {
+                            model: editDialog.editKeys
+                            delegate: RowLayout {
+                                Layout.fillWidth: true
+                                spacing: s(10)
+                                property string k: modelData
+                                Label {
+                                    text: k
+                                    color: root.cMuted
+                                    Layout.preferredWidth: s(168)
+                                    font.pixelSize: s(11)
+                                    font.bold: ["Freq","SR","Pol","FEC","plsNumber","msTp","msIsid","tsnTp","tsnId","t2miPg","t2miPlpId","t2miPayloadPid","Name"].indexOf(k) !== -1
+                                    elide: Text.ElideRight
+                                }
+                                AppField {
+                                    Layout.fillWidth: true
+                                    text: String((root.editObj || {})[k] ?? "")
+                                    onTextEdited: { var o = Object.assign({}, root.editObj); o[k] = text; root.editObj = o }
                                 }
                             }
                         }
@@ -1594,7 +2403,330 @@ ApplicationWindow {
         }
     }
 
-    // ── Frameless window resize handles ─────────────────────────────
+    AppDialog {
+        id: satDialog
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property bool isNew: true
+        property string name: ""
+        property string angle: ""
+        property string band: "KU"
+        title: isNew ? "Add Satellite" : "Edit Satellite"
+        width: Math.min(root.width * 0.5, 580)
+        function openNew() { isNew = true; name = ""; angle = ""; band = "KU"; open() }
+        onAccepted: { controller.addSatellite() }
+        contentItem: GridLayout {
+            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+            Label { text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: satDialog.name; onTextEdited: satDialog.name = text }
+            Label { text: "Orbital angle"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: satDialog.angle; onTextEdited: satDialog.angle = text }
+            Label { text: "Band"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo {
+                Layout.fillWidth: true
+                model: ["KU", "C", "Ka", "unknown"]
+                editable: true
+                currentIndex: Math.max(0, model.indexOf(satDialog.band))
+                onAccepted: satDialog.band = currentText
+                onActivated: satDialog.band = currentText
+            }
+            Label {
+                Layout.columnSpan: 2
+                text: "Angle is stored as the receiver expects (for example 3300 = 33.0°E)."
+                color: root.cMuted
+                font.pixelSize: s(10)
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+        }
+    }
+
+    AppDialog {
+        id: tpDialog
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property bool isNew: true
+        property var satModel: []
+        property int satIndex: 0
+        property string freq: ""
+        property string sr: ""
+        property string pol: "H"
+        property string fec: "Auto"
+        title: isNew ? "Add Transponder" : "Edit Transponder"
+        width: Math.min(root.width * 0.55, 660)
+        function openNew() {
+            satModel = controller.satellites()
+            isNew = true
+            freq = ""; sr = ""; pol = "H"; fec = "Auto"
+            satIndex = satModel.length ? satModel[0].index : 0
+            open()
+        }
+        onAccepted: controller.addTransponder()
+        contentItem: GridLayout {
+            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+            Label { text: "Satellite"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo {
+                Layout.fillWidth: true
+                model: tpDialog.satModel.map(function (sat) { return "#" + sat.index + " - " + sat.name })
+                currentIndex: {
+                    for (var i = 0; i < tpDialog.satModel.length; i++)
+                        if (tpDialog.satModel[i].index == tpDialog.satIndex) return i
+                    return 0
+                }
+                onActivated: if (tpDialog.satModel[currentIndex]) tpDialog.satIndex = tpDialog.satModel[currentIndex].index
+            }
+            Label { text: "Frequency"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: tpDialog.freq; onTextEdited: tpDialog.freq = text }
+            Label { text: "Symbol rate"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: tpDialog.sr; onTextEdited: tpDialog.sr = text }
+            Label { text: "Polarization"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo {
+                Layout.fillWidth: true
+                model: ["H", "V", "L", "R"]
+                currentIndex: Math.max(0, model.indexOf(tpDialog.pol))
+                onActivated: tpDialog.pol = currentText
+            }
+            Label { text: "FEC"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: tpDialog.fec; onTextEdited: tpDialog.fec = text }
+        }
+    }
+
+    AppDialog {
+        id: chDialog
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property bool isNew: true
+        property var tpModel: []
+        property int tpIndex: 0
+        property string name: ""
+        property string serviceType: "1"
+        property string sid: ""
+        property string pmt: ""
+        title: isNew ? "Add Channel" : "Edit Channel"
+        width: Math.min(root.width * 0.58, 700)
+        function openNew() {
+            tpModel = controller.allTransponders()
+            isNew = true
+            name = ""; serviceType = "1"; sid = ""; pmt = ""
+            tpIndex = tpModel.length ? tpModel[0].index : 0
+            open()
+        }
+        onAccepted: controller.addChannel()
+        contentItem: GridLayout {
+            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+            Label { text: "Transponder"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo {
+                Layout.fillWidth: true
+                model: chDialog.tpModel.map(function (tp) { return "#" + tp.index + " - " + tp.label })
+                currentIndex: {
+                    for (var i = 0; i < chDialog.tpModel.length; i++)
+                        if (chDialog.tpModel[i].index == chDialog.tpIndex) return i
+                    return 0
+                }
+                onActivated: if (chDialog.tpModel[currentIndex]) chDialog.tpIndex = chDialog.tpModel[currentIndex].index
+            }
+            Label { text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: chDialog.name; onTextEdited: chDialog.name = text }
+            Label { text: "Service type"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: chDialog.serviceType; onTextEdited: chDialog.serviceType = text }
+            Label { text: "SID"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: chDialog.sid; onTextEdited: chDialog.sid = text }
+            Label { text: "PMT PID"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { Layout.fillWidth: true; text: chDialog.pmt; onTextEdited: chDialog.pmt = text }
+        }
+    }
+
+    AppDialog {
+        id: msDialog
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int tpIndex: -1
+        property string pls: "262142"
+        property string msTp: "0"
+        property string msIsid: "0"
+        property string tsnTp: "0"
+        property string tsnId: "0"
+        title: "Multistream Parameters — TP #" + tpIndex
+        width: Math.min(root.width * 0.52, 620)
+        onAccepted: controller.setMultistream(tpIndex,
+            parseInt(pls || "0"), parseInt(msTp || "0"), parseInt(msIsid || "0"),
+            parseInt(tsnTp || "0"), parseInt(tsnId || "0"))
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+                Label { text: "PLS number"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: msDialog.pls; onTextEdited: msDialog.pls = text }
+                Label { text: "MS TP"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: msDialog.msTp; onTextEdited: msDialog.msTp = text }
+                Label { text: "MS ISID"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: msDialog.msIsid; onTextEdited: msDialog.msIsid = text }
+                Label { text: "TSN TP"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: msDialog.tsnTp; onTextEdited: msDialog.tsnTp = text }
+                Label { text: "TSN ID"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: msDialog.tsnId; onTextEdited: msDialog.tsnId = text }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "Defaults are PLS 262142 and 0 for every MS/TSN field. These map directly to the receiver's plsNumber, msTp, msIsid, tsnTp and tsnId keys."
+                color: root.cMuted
+                font.pixelSize: s(10)
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Label {
+                    text: "Reset to defaults"
+                    color: resetMa.containsMouse ? root.cAccent : root.cMuted
+                    font.pixelSize: s(10)
+                    font.underline: resetMa.containsMouse
+                    MouseArea {
+                        id: resetMa
+                        anchors.fill: parent; anchors.margins: -s(4)
+                        hoverEnabled: true
+                        onClicked: { msDialog.pls = "262142"; msDialog.msTp = "0"; msDialog.msIsid = "0"; msDialog.tsnTp = "0"; msDialog.tsnId = "0" }
+                    }
+                }
+            }
+        }
+    }
+
+    AppDialog {
+        id: t2miDialog
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int tpIndex: -1
+        property bool fromChannel: false
+        property bool enable: false
+        property bool applyAll: true
+        property string pg: "0"
+        property string plp: "0"
+        property string pid: "4096"
+        title: "T2-MI Parameters — TP #" + tpIndex
+        width: Math.min(root.width * 0.5, 580)
+        onAccepted: controller.setT2mi(tpIndex, parseInt(pg || "0"), parseInt(plp || "0"),
+                                        parseInt(pid || "0"), enable, applyAll)
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+                Label { text: "Enable T2-MI"; color: root.cMuted; font.pixelSize: s(11) }
+                CheckBox { checked: t2miDialog.enable; onToggled: t2miDialog.enable = checked }
+                Label { text: "PG (program)"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: t2miDialog.pg; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pg = text }
+                Label { text: "PLP"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: t2miDialog.plp; enabled: t2miDialog.enable; onTextEdited: t2miDialog.plp = text }
+                Label { text: "Payload PID"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { Layout.fillWidth: true; text: t2miDialog.pid; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pid = text }
+            }
+            CheckBox {
+                text: "Apply to every channel on this transponder"
+                checked: t2miDialog.applyAll
+                enabled: controller.mode === 0
+                onToggled: t2miDialog.applyAll = checked
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "Stored in each channel as t2miPg, t2miPlpId and t2miPayloadPid. Disabling clears all three values, matching the CHMax list format."
+                color: root.cMuted
+                font.pixelSize: s(10)
+            }
+        }
+    }
+
+    // ── Menus ─────────────────────────────────────────────────────────
+    AppMenu {
+        id: addMenu
+        AppMenuItem { text: "Add Satellite"; iconName: "satellite"; onTriggered: satDialog.openNew() }
+        AppMenuItem { text: "Add Transponder"; iconName: "transponders"; onTriggered: tpDialog.openNew() }
+        AppMenuItem { text: "Add Channel"; iconName: "channels"; onTriggered: chDialog.openNew() }
+        AppMenuItem { text: "Add Favourite"; iconName: "favourites"; onTriggered: controller.addFavorite() }
+    }
+
+    AppMenu {
+        id: rowMenu
+        AppMenuItem { text: "Edit"; iconName: "edit"; onTriggered: root.openEdit() }
+        AppMenuItem { text: "Duplicate"; iconName: "duplicate"; onTriggered: controller.duplicateSelection() }
+        AppMenuItem { text: "Delete"; iconName: "delete"; onTriggered: controller.deleteSelection() }
+        AppMenuSeparator { }
+        AppMenuItem { text: "Multistream…"; iconName: "multistream"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
+        AppMenuItem { text: "T2-MI…"; iconName: "t2mi"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
+        AppMenuSeparator { }
+        AppMenuItem { text: "Move Up"; iconName: "move-up"; onTriggered: controller.moveSelection(-1) }
+        AppMenuItem { text: "Move Down"; iconName: "move-down"; onTriggered: controller.moveSelection(1) }
+    }
+
+    AppMenu {
+        id: satMenu
+        AppMenuItem { text: "Move satellite up"; iconName: "move-up"; enabled: categoryList.canMoveSatellite(); onTriggered: controller.moveSatellite(categoryList.selectedSatelliteIndex(), -1) }
+        AppMenuItem { text: "Move satellite down"; iconName: "move-down"; enabled: categoryList.canMoveSatellite(); onTriggered: controller.moveSatellite(categoryList.selectedSatelliteIndex(), 1) }
+        AppMenuSeparator { }
+        AppMenuItem { text: "Sort satellites alphabetically"; iconName: "sort-az"; onTriggered: controller.sortSatellites("name") }
+        AppMenuItem { text: "Sort satellites by orbital position"; iconName: "sort-position"; onTriggered: controller.sortSatellites("position") }
+    }
+
+    AppMenu {
+        id: sortChannelsMenu
+        AppMenuItem { text: "Sort by Name"; iconName: "sort-az"; onTriggered: controller.sortChannels("name") }
+        AppMenuItem { text: "Sort by Frequency"; iconName: "sort"; onTriggered: controller.sortChannels("frequency") }
+        AppMenuItem { text: "Sort by Provider"; iconName: "channels"; onTriggered: controller.sortChannels("provider") }
+        AppMenuItem { text: "Sort by SID"; iconName: "signal"; onTriggered: controller.sortChannels("sid") }
+    }
+
+    AppMenu {
+        id: mainMenu
+        AppMenu {
+            title: "File"
+            AppMenuItem { text: "Open…"; iconName: "open"; onTriggered: root.openWithSystemDialog() }
+            AppMenuItem { text: "Save"; iconName: "save"; onTriggered: controller.filePath ? controller.saveFile("") : saveAsDialog.open() }
+            AppMenuItem { text: "Save As…"; iconName: "save-as"; onTriggered: root.saveAsWithSystemDialog() }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Export CSV…"; iconName: "export"; onTriggered: exportDialog.open() }
+            AppMenuItem { text: "Reload"; iconName: "reload"; onTriggered: controller.reload() }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Close"; iconName: "close"; onTriggered: root.close() }
+        }
+        AppMenu {
+            title: "Edit"
+            AppMenuItem { text: "Undo"; iconName: "undo"; enabled: controller.canUndo; onTriggered: controller.undo() }
+            AppMenuItem { text: "Redo"; iconName: "redo"; enabled: controller.canRedo; onTriggered: controller.redo() }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Add Satellite"; iconName: "satellite"; onTriggered: satDialog.openNew() }
+            AppMenuItem { text: "Add Transponder"; iconName: "transponders"; onTriggered: tpDialog.openNew() }
+            AppMenuItem { text: "Add Channel"; iconName: "channels"; onTriggered: chDialog.openNew() }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Delete Selection"; iconName: "delete"; enabled: controller.hasSelection; onTriggered: controller.deleteSelection() }
+            AppMenuItem { text: "Duplicate Selection"; iconName: "duplicate"; enabled: controller.hasSelection; onTriggered: controller.duplicateSelection() }
+        }
+        AppMenu {
+            title: "View"
+            AppMenuItem { text: "Channels"; iconName: "channels"; onTriggered: root.selectMode(0) }
+            AppMenuItem { text: "Transponders"; iconName: "transponders"; onTriggered: root.selectMode(1) }
+            AppMenuItem { text: "Favourites"; iconName: "favourites"; onTriggered: root.selectMode(2) }
+            AppMenuSeparator { }
+            AppMenuItem { text: root.darkMode ? "Light theme" : "Dark theme"; iconName: root.darkMode ? "sun" : "moon"; onTriggered: controller.dark = !controller.dark }
+            AppMenuItem { text: "Larger interface"; iconName: "add"; onTriggered: root.bumpScale(0.05) }
+            AppMenuItem { text: "Smaller interface"; iconName: "minimize"; onTriggered: root.bumpScale(-0.05) }
+            AppMenuItem { text: "Reset interface size"; iconName: "restore"; onTriggered: root.resetScale() }
+        }
+        AppMenu {
+            title: "Satellite"
+            AppMenuItem { text: "Move satellite up"; iconName: "move-up"; enabled: categoryList.canMoveSatellite(); onTriggered: controller.moveSatellite(categoryList.selectedSatelliteIndex(), -1) }
+            AppMenuItem { text: "Move satellite down"; iconName: "move-down"; enabled: categoryList.canMoveSatellite(); onTriggered: controller.moveSatellite(categoryList.selectedSatelliteIndex(), 1) }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Sort satellites alphabetically"; iconName: "sort-az"; onTriggered: controller.sortSatellites("name") }
+            AppMenuItem { text: "Sort satellites by orbital position"; iconName: "sort-position"; onTriggered: controller.sortSatellites("position") }
+        }
+        AppMenu {
+            title: "Tools"
+            AppMenuItem { text: "Validate"; iconName: "validate"; onTriggered: { validateDialog.text = controller.validate(); validateDialog.open() } }
+            AppMenuItem { text: "Renumber"; iconName: "renumber"; onTriggered: controller.renumber() }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Multistream Parameters…"; iconName: "multistream"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
+            AppMenuItem { text: "T2-MI Parameters…"; iconName: "t2mi"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
+        }
+    }
+
+    // ── Frameless window resize handles ───────────────────────────────
     MouseArea {
         width: s(5); anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
         visible: !root.windowMaximized; z: 5000; cursorShape: Qt.SizeHorCursor
@@ -1636,7 +2768,7 @@ ApplicationWindow {
         onPressed: root.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
     }
 
-    // ── Drop, shortcuts, connections ───────────────────────────────
+    // ── Drop, shortcuts, controller connections ───────────────────────
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
@@ -1648,8 +2780,20 @@ ApplicationWindow {
             }
         }
         Rectangle {
-            anchors.fill: parent; color: "#300a84ff"; visible: parent.containsDrag
-            Label { anchors.centerIn: parent; text: "Drop CHL file to open"; color: "white"; font.pixelSize: s(28); font.bold: true }
+            anchors.fill: parent
+            color: root.a(root.cAccent, 0.18)
+            visible: parent.containsDrag
+            Column {
+                anchors.centerIn: parent
+                spacing: s(10)
+                Image {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    source: "assets/brand/logo.png"
+                    sourceSize.width: s(64); sourceSize.height: s(64)
+                    width: s(64); height: s(64)
+                }
+                Label { anchors.horizontalCenter: parent.horizontalCenter; text: "Drop CHL file to open"; color: root.cText; font.pixelSize: s(18); font.bold: true }
+            }
         }
     }
 
@@ -1661,34 +2805,55 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Delete]; onActivated: controller.deleteSelection() }
     Shortcut { sequence: "Ctrl+D"; onActivated: controller.duplicateSelection() }
     Shortcut { sequence: "Ctrl+N"; onActivated: controller.newFile() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { searchField.forceActiveFocus(); searchField.selectAll() } }
+    Shortcut { sequence: "Ctrl+K"; onActivated: { searchField.forceActiveFocus(); searchField.selectAll() } }
     Shortcut { sequence: "Ctrl+E"; onActivated: exportDialog.open() }
+    Shortcut { sequence: "Ctrl+="; onActivated: root.bumpScale(0.05) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: root.bumpScale(-0.05) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: root.resetScale() }
     Shortcut { sequence: "F5"; onActivated: controller.reload() }
     Shortcut { sequence: "Ctrl+A"; onActivated: controller.selectAll() }
 
     Connections {
         target: controller
-        function onCountsChanged() { categoryList.model = controller.categories(); tableView.forceLayout(); inspectorRepeater.refresh() }
-        function onModeChanged() { root.colLabels = controller.columnLabels(); categoryList.model = controller.categories(); inspectorRepeater.refresh() }
-        function onCategoryChanged() { categoryList.model = controller.categories(); inspectorRepeater.refresh() }
+        function onCountsChanged() {
+            root.refreshCategories()
+            root.refreshStats()
+            tableView.forceLayout()
+            inspectorRepeater.refresh()
+        }
+        function onModeChanged() {
+            root.colLabels = controller.columnLabels()
+            root.refreshCategories()
+            root.refreshStats()
+            inspectorRepeater.refresh()
+        }
+        function onCategoryChanged() {
+            root.refreshCategories()
+            inspectorRepeater.refresh()
+        }
+        function onSearchTextChanged() {
+            if (searchField.text !== controller.searchText) searchField.text = controller.searchText
+            root.refreshCategories()
+        }
         function onModelChanged() {
             root.colLabels = controller.columnLabels()
             tableView.model = controller.tableModel
             tableView.selAnchor = -1
             tableView.currentIndex = -1
             tableView.forceLayout()
+            root.refreshStats()
             inspectorRepeater.refresh()
         }
         function onSelectionChanged() {
-            var r = root.firstSelectedRow()
-            // Keep the keyboard cursor on the row the user actually moved to;
-            // only fall back to the first selected row when the cursor is not
-            // part of the current (possibly Shift-extended) selection.
-            if (r >= 0 && (tableView.currentIndex < 0 || !controller.isRowSelected(tableView.currentIndex)))
-                tableView.currentIndex = r
+            var row = root.firstSelectedRow()
+            if (row >= 0 && (tableView.currentIndex < 0 || !controller.isRowSelected(tableView.currentIndex)))
+                tableView.currentIndex = row
+            root.inspectorHidden = false
             inspectorRepeater.refresh()
         }
-        function onTabsChanged() { tabRepeater.model = controller.tabs() }
-        function onFilePathChanged() { tabRepeater.model = controller.tabs() }
+        function onTabsChanged() { root.refreshTabs() }
+        function onFilePathChanged() { root.refreshTabs(); root.refreshStats(); inspectorRepeater.refresh() }
+        function onDarkChanged() { }
     }
 }

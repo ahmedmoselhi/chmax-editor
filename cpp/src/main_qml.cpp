@@ -16,7 +16,12 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("CHMax"));
     app.setApplicationName(QStringLiteral("CHMax Editor"));
     const QString appDir = QCoreApplication::applicationDirPath();
-    QString iconPath = QDir(appDir).filePath(QStringLiteral("../assets/chmax.svg"));
+    // The window icon uses the rasterised brand mark so it renders identically
+    // on every platform without depending on the Qt SVG image plugin.
+    QString iconPath = QDir(appDir).filePath(QStringLiteral("../qml/assets/brand/logo.png"));
+    if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("qml/assets/brand/logo.png"));
+    if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("../share/chmax-editor/qml/assets/brand/logo.png"));
+    if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("../assets/chmax.svg"));
     if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("../share/chmax-editor/assets/chmax.svg"));
     if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("assets/chmax.svg"));
     app.setWindowIcon(QIcon(iconPath));

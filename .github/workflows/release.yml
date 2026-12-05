@@ -48,7 +48,9 @@ jobs:
           New-Item -ItemType Directory -Path (Join-Path $portable 'assets') -Force | Out-Null
           Get-ChildItem -Path $buildRelease -Force | Out-Null
           Copy-Item -Path (Join-Path $buildRelease '*') -Destination $portable -Recurse -Force
-          Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/qml') 'Main.qml') -Destination (Join-Path $portable 'qml/Main.qml') -Force
+          # Copy the full QML tree: Main.qml, Theme.js, qmldir and the PNG icon
+          # and illustration assets that the interface loads at runtime.
+          Copy-Item -Path (Join-Path (Resolve-Path 'cpp/qml') '*') -Destination (Join-Path $portable 'qml') -Recurse -Force
           Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/assets') 'chmax.svg') -Destination (Join-Path $portable 'assets/chmax.svg') -Force
 
       - name: Install NSIS
@@ -151,7 +153,9 @@ jobs:
           sudo apt-get install -y rpm
           sudo gem install fpm
           cmake --install build --prefix /tmp/chmax-install/usr
-          fpm -s dir -t rpm -n chmax-editor -v 1.0.0 -p /tmp/chmax-editor-1.0.0-1.x86_64.rpm /tmp/chmax-install/usr
+          # Package with the prefix applied so the payload installs under /usr
+          # (bin/, share/) instead of carrying the staging path.
+          fpm -s dir -t rpm -n chmax-editor -v 1.0.0 -C /tmp/chmax-install -p /tmp/chmax-editor-1.0.0-1.x86_64.rpm usr
 
       - uses: actions/upload-artifact@v7.0.2
         with:

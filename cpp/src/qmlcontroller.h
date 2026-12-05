@@ -125,6 +125,7 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE void setT2mi(int tpIndex, int pg, int plp, int pid, bool enable,
                              bool allOnTransponder);
     Q_INVOKABLE QVariantList categories();
+    Q_INVOKABLE QVariantMap stats();
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void rebuild();
     Q_INVOKABLE void updateStatus();
@@ -156,6 +157,7 @@ signals:
 private:
     void connectCurrent();
     void saveSettings() const;
+    bool currentTabPristine() const;
 
     QVector<DocState> m_tabs;
     int m_activeTab = -1;

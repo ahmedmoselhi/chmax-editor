@@ -43,6 +43,18 @@ JValue coerceEditedValue(const JValue* existing, const QVariant& value) {
     return JValue::string(value.toString());
 }
 
+QmlController::DocState makeEmptyState() {
+    QmlController::DocState state;
+    state.doc = ChlDocument::empty();
+    state.model = std::make_shared<ChlTableModel>();
+    state.undo = std::make_shared<UndoStack>();
+    state.mode = EditorMode::Channels;
+    state.category = QStringLiteral("all");
+    state.model->prepare(state.doc, state.mode);
+    state.controller = std::make_shared<DocumentController>(state.doc, state.mode, state.model, state.undo);
+    return state;
+}
+
 } // namespace
 
 QmlController::QmlController(QObject* parent) : QObject(parent) {
@@ -117,8 +129,14 @@ bool QmlController::openFile(const QString& path) {
     state.category = QStringLiteral("all");
     state.model->prepare(state.doc, state.mode);
     state.controller = std::make_shared<DocumentController>(state.doc, state.mode, state.model, state.undo);
-    m_tabs.append(std::move(state));
-    m_activeTab = m_tabs.size() - 1;
+    // Opening a file into the untouched startup tab keeps the UI in the clean
+    // single-document view instead of leaving an empty "Untitled" tab behind.
+    if (currentTabPristine()) {
+        m_tabs[m_activeTab] = std::move(state);
+    } else {
+        m_tabs.append(std::move(state));
+        m_activeTab = m_tabs.size() - 1;
+    }
     connectCurrent();
     rebuild();
     emit filePathChanged();
@@ -147,31 +165,34 @@ bool QmlController::saveFile(const QString& path) {
     return true;
 }
 
+bool QmlController::currentTabPristine() const {
+    auto* c = current();
+    if (!c || !c->doc || !c->undo) return false;
+    return c->doc->path.isEmpty() && c->doc->channels.isEmpty()
+        && c->doc->tps.isEmpty() && c->doc->favs.isEmpty() && c->doc->sats.isEmpty()
+        && !c->undo->canUndo() && !c->undo->canRedo();
+}
+
 void QmlController::newFile() {
-    DocState state;
-    state.doc = ChlDocument::empty();
-    state.model = std::make_shared<ChlTableModel>();
-    state.undo = std::make_shared<UndoStack>();
-    state.mode = EditorMode::Channels;
-    state.category = QStringLiteral("all");
-    state.model->prepare(state.doc, state.mode);
-    state.controller = std::make_shared<DocumentController>(state.doc, state.mode, state.model, state.undo);
-    m_tabs.append(std::move(state));
+    if (currentTabPristine()) return;
+    m_tabs.append(makeEmptyState());
     m_activeTab = m_tabs.size() - 1;
     connectCurrent();
     rebuild();
+    emit filePathChanged();
+    emit tabsChanged();
 }
 
 void QmlController::closeTab(int index) {
     if (index < 0) index = m_activeTab;
     if (index < 0 || index >= m_tabs.size()) return;
     if (m_tabs.size() == 1) {
-        newFile();
-        m_tabs.removeAt(0);
+        m_tabs[0] = makeEmptyState();
         m_activeTab = 0;
-        emit tabsChanged();
         connectCurrent();
         rebuild();
+        emit filePathChanged();
+        emit tabsChanged();
         return;
     }
     m_tabs.removeAt(index);
@@ -465,6 +486,51 @@ QVariantList QmlController::categories() {
         }
     }
 
+    return out;
+}
+
+QVariantMap QmlController::stats() {
+    QVariantMap out;
+    auto* c = current();
+    if (!c || !c->doc) return out;
+
+    int t2miChannels = 0;
+    int encryptedChannels = 0;
+    QSet<qlonglong> t2miTps;
+    QSet<qlonglong> msTps;
+    for (const JObjectPtr& channel : c->doc->channels) {
+        const qlonglong pg = channel->integer("t2miPg", 0);
+        const qlonglong plp = channel->integer("t2miPlpId", 0);
+        if (pg || plp) {
+            ++t2miChannels;
+            t2miTps.insert(channel->integer("TPIndex", -1));
+        }
+        const QString ca = channel->string("CA").trimmed();
+        if (!ca.isEmpty() && ca != QStringLiteral("0")
+                && ca.compare(QStringLiteral("none"), Qt::CaseInsensitive) != 0)
+            ++encryptedChannels;
+        if (const JObjectPtr tp = c->doc->tpForChannel(channel)) {
+            qlonglong pls = DEFAULT_PLS;
+            if (const JValue* value = tp->get("plsNumber"))
+                pls = value->isNull() ? 0 : value->toInt(0);
+            const bool hasMs = tp->integer("msTp", 0) || tp->integer("msIsid", 0)
+                    || tp->integer("tsnTp", 0) || tp->integer("tsnId", 0);
+            if (pls != DEFAULT_PLS || hasMs)
+                msTps.insert(tp->integer("Index", -1));
+        }
+    }
+
+    out["channels"] = c->doc->channels.size();
+    out["transponders"] = c->doc->tps.size();
+    out["favourites"] = c->doc->favs.size();
+    out["satellites"] = c->doc->sats.size();
+    out["t2miChannels"] = t2miChannels;
+    out["t2miTransponders"] = t2miTps.size();
+    out["multistreamTransponders"] = msTps.size();
+    out["encryptedChannels"] = encryptedChannels;
+    const QFileInfo info(c->doc->path);
+    out["fileSize"] = info.exists() ? static_cast<qlonglong>(info.size()) : 0;
+    out["hasFile"] = !c->doc->path.isEmpty();
     return out;
 }
 
