@@ -36,6 +36,8 @@ class QmlController : public QObject {
     Q_PROPERTY(bool windowMaximized READ windowMaximized NOTIFY windowGeometryChanged)
     Q_PROPERTY(double sidebarWidth READ sidebarWidth WRITE setSidebarWidth NOTIFY layoutChanged)
     Q_PROPERTY(double inspectorHeight READ inspectorHeight WRITE setInspectorHeight NOTIFY layoutChanged)
+    Q_PROPERTY(double inspectorWidth READ inspectorWidth WRITE setInspectorWidth NOTIFY layoutChanged)
+    Q_PROPERTY(double summaryHeight READ summaryHeight WRITE setSummaryHeight NOTIFY layoutChanged)
 
 public:
     explicit QmlController(QObject* parent = nullptr);
@@ -82,6 +84,8 @@ public:
     bool windowMaximized() const { return m_windowMaximized; }
     double sidebarWidth() const { return m_sidebarWidth; }
     double inspectorHeight() const { return m_inspectorHeight; }
+    double inspectorWidth() const { return m_inspectorWidth; }
+    double summaryHeight() const { return m_summaryHeight; }
 
     Q_INVOKABLE bool openFile(const QString& path);
     Q_INVOKABLE bool saveFile(const QString& path = QString());
@@ -135,6 +139,8 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
     Q_INVOKABLE void setSidebarWidth(double width);
     Q_INVOKABLE void setInspectorHeight(double height);
+    Q_INVOKABLE void setInspectorWidth(double width);
+    Q_INVOKABLE void setSummaryHeight(double height);
     Q_INVOKABLE void moveSatellite(int satIndex, int delta);
     Q_INVOKABLE void sortSatellites(const QString& mode);
     Q_INVOKABLE void sortChannels(const QString& mode);
@@ -179,6 +185,8 @@ private:
     bool m_windowMaximized = false;
     double m_sidebarWidth = 320.0;
     double m_inspectorHeight = 200.0;
+    double m_inspectorWidth = 312.0;
+    double m_summaryHeight = 112.0;
     // Debounces saveSettings() so a slider/splitter drag does not hammer the
     // disk (or the Windows registry) on every mouse move.  The UI itself stays
     // live via the property signals; only the settings write is deferred.

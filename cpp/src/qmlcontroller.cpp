@@ -79,6 +79,8 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     m_windowMaximized = s.value(QStringLiteral("window/maximized"), false).toBool();
     m_sidebarWidth = s.value(QStringLiteral("layout/sidebarWidth"), 320.0).toDouble();
     m_inspectorHeight = s.value(QStringLiteral("layout/inspectorHeight"), 200.0).toDouble();
+    m_inspectorWidth = s.value(QStringLiteral("layout/inspectorWidth"), 312.0).toDouble();
+    m_summaryHeight = s.value(QStringLiteral("layout/summaryHeight"), 112.0).toDouble();
 
     m_settingsSaveTimer.setSingleShot(true);
     connect(&m_settingsSaveTimer, &QTimer::timeout, this, [this] { saveSettings(); });
@@ -299,6 +301,8 @@ void QmlController::saveSettings() const {
     s.setValue(QStringLiteral("window/maximized"), m_windowMaximized);
     s.setValue(QStringLiteral("layout/sidebarWidth"), m_sidebarWidth);
     s.setValue(QStringLiteral("layout/inspectorHeight"), m_inspectorHeight);
+    s.setValue(QStringLiteral("layout/inspectorWidth"), m_inspectorWidth);
+    s.setValue(QStringLiteral("layout/summaryHeight"), m_summaryHeight);
 }
 
 void QmlController::setDark(bool dark) {
@@ -336,6 +340,22 @@ void QmlController::setInspectorHeight(double height) {
     const double clamped = qBound(120.0, height, 520.0);
     if (qFuzzyCompare(m_inspectorHeight + 1.0, clamped + 1.0)) return;
     m_inspectorHeight = clamped;
+    emit layoutChanged();
+    m_settingsSaveTimer.start(400);
+}
+
+void QmlController::setInspectorWidth(double width) {
+    const double clamped = qBound(240.0, width, 520.0);
+    if (qFuzzyCompare(m_inspectorWidth + 1.0, clamped + 1.0)) return;
+    m_inspectorWidth = clamped;
+    emit layoutChanged();
+    m_settingsSaveTimer.start(400);
+}
+
+void QmlController::setSummaryHeight(double height) {
+    const double clamped = qBound(70.0, height, 260.0);
+    if (qFuzzyCompare(m_summaryHeight + 1.0, clamped + 1.0)) return;
+    m_summaryHeight = clamped;
     emit layoutChanged();
     m_settingsSaveTimer.start(400);
 }

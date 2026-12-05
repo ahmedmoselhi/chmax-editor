@@ -1,5 +1,12 @@
 #include "qmlcontroller.h"
 
+#ifdef Q_OS_WIN
+// Build as a GUI (Windows) subsystem app so no console / cmd window appears
+// when the .exe is launched on Windows.  mainCRTStartup is the normal C-RT
+// entry point that calls main(), so argc/argv still work as expected.
+#pragma comment(linker, "/SUBSYSTEM:windows /ENTRY:mainCRTStartup")
+#endif
+
 #include <QApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>

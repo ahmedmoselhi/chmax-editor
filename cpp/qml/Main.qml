@@ -1147,6 +1147,8 @@ ApplicationWindow {
                 clip: true
                 color: root.cSidebar
                 property real sidebarWidthPx: Math.max(s(250), Math.min(s(380), controller.sidebarWidth * ui))
+                property real inspectorWidthPx: Math.max(s(240), Math.min(s(520), controller.inspectorWidth * ui))
+                property real summaryHeightPx: Math.max(s(70), Math.min(s(260), controller.summaryHeight * ui))
                 Rectangle { anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right; width: 1; color: root.cBorderSoft }
 
                 ColumnLayout {
@@ -1317,10 +1319,37 @@ ApplicationWindow {
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft; Layout.topMargin: s(2); Layout.bottomMargin: s(2) }
 
-                    // Speed-style summary card
+                    // Summary panel splitter
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: s(112)
+                        Layout.preferredHeight: s(6)
+                        color: summarySplitMa.containsMouse || summarySplitMa.pressed ? root.a(root.cAccent, 0.16) : "transparent"
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: s(38); height: s(2); radius: 1
+                            color: summarySplitMa.containsMouse || summarySplitMa.pressed ? root.cAccent : "transparent"
+                        }
+                        MouseArea {
+                            id: summarySplitMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.SplitVCursor
+                            property real startY: 0
+                            property real startH: 0
+                            onPressed: (mouse) => { startY = mapToItem(root.contentItem, 0, mouse.y).y; startH = summaryCard.Layout.preferredHeight }
+                            onPositionChanged: (mouse) => {
+                                if (!pressed) return
+                                var cur = mapToItem(root.contentItem, 0, mouse.y).y
+                                controller.setSummaryHeight((startH + (cur - startY)) / ui)
+                            }
+                        }
+                    }
+
+                    // Speed-style summary card
+                    Rectangle {
+                        id: summaryCard
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: summaryHeightPx
                         radius: s(12)
                         color: root.cPanel
                         border.width: 1
@@ -2065,12 +2094,38 @@ ApplicationWindow {
                             }
                         }
 
+                        // Inspector panel splitter
+                        Rectangle {
+                            Layout.preferredWidth: s(6)
+                            Layout.fillHeight: true
+                            color: inspectorSplitMa.containsMouse || inspectorSplitMa.pressed ? root.a(root.cAccent, 0.16) : "transparent"
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: s(2); height: s(38); radius: 1
+                                color: inspectorSplitMa.containsMouse || inspectorSplitMa.pressed ? root.cAccent : "transparent"
+                            }
+                            MouseArea {
+                                id: inspectorSplitMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.SplitHCursor
+                                property real startX: 0
+                                property real startW: 0
+                                onPressed: (mouse) => { startX = mapToItem(root.contentItem, mouse.x, 0).x; startW = inspectorPanel.Layout.preferredWidth }
+                                onPositionChanged: (mouse) => {
+                                    if (!pressed) return
+                                    var cur = mapToItem(root.contentItem, mouse.x, 0).x
+                                    controller.setInspectorWidth((startW + (cur - startX)) / ui)
+                                }
+                            }
+                        }
+
                         // Inspector
                         Rectangle {
                             id: inspectorPanel
-                            Layout.preferredWidth: s(312)
+                            Layout.preferredWidth: inspectorWidthPx
                             Layout.minimumWidth: s(264)
-                            Layout.maximumWidth: s(380)
+                            Layout.maximumWidth: s(520)
                             Layout.fillHeight: true
                             visible: controller.hasSelection && !root.inspectorHidden
                             radius: s(14)
