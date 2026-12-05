@@ -1,0 +1,36 @@
+name: Cleanup workflow runs
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete previous workflow runs
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const currentRunId = context.runId;
+            const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            let deleted = 0;
+            for (const run of runs) {
+              if (run.id === currentRunId) continue;
+              try {
+                await github.rest.actions.deleteWorkflowRun({ owner, repo, run_id: run.id });
+                deleted++;
+                console.log(`deleted run ${run.id} (${run.name} #${run.run_number})`);
+              } catch (err) {
+                console.log(`failed to delete run ${run.id}: ${err.message}`);
+              }
+            }
+            console.log(`deleted ${deleted} previous run(s)`);
