@@ -181,6 +181,8 @@ ApplicationWindow {
         ? Math.max(s(420), tableView.width - rowIconWidth)
         : Math.max(s(640), root.width - s(420))
     readonly property real tableContentWidth: rowIconWidth + root.colsTotalWidth(root.colLabels, root.tableAvailableWidth)
+    readonly property real inspectorWidthPx: Math.max(s(240), Math.min(s(520), controller.inspectorWidth * ui))
+    readonly property real summaryHeightPx: Math.max(s(70), Math.min(s(260), controller.summaryHeight * ui))
 
     function toggleMaximize() {
         if (windowMaximized) showNormal()
@@ -1147,8 +1149,6 @@ ApplicationWindow {
                 clip: true
                 color: root.cSidebar
                 property real sidebarWidthPx: Math.max(s(250), Math.min(s(380), controller.sidebarWidth * ui))
-                property real inspectorWidthPx: Math.max(s(240), Math.min(s(520), controller.inspectorWidth * ui))
-                property real summaryHeightPx: Math.max(s(70), Math.min(s(260), controller.summaryHeight * ui))
                 Rectangle { anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.right: parent.right; width: 1; color: root.cBorderSoft }
 
                 ColumnLayout {
@@ -1319,33 +1319,7 @@ ApplicationWindow {
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft; Layout.topMargin: s(2); Layout.bottomMargin: s(2) }
 
-                    // Summary panel splitter
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: s(6)
-                        color: summarySplitMa.containsMouse || summarySplitMa.pressed ? root.a(root.cAccent, 0.16) : "transparent"
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: s(38); height: s(2); radius: 1
-                            color: summarySplitMa.containsMouse || summarySplitMa.pressed ? root.cAccent : "transparent"
-                        }
-                        MouseArea {
-                            id: summarySplitMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.SplitVCursor
-                            property real startY: 0
-                            property real startH: 0
-                            onPressed: (mouse) => { startY = mapToItem(root.contentItem, 0, mouse.y).y; startH = summaryCard.Layout.preferredHeight }
-                            onPositionChanged: (mouse) => {
-                                if (!pressed) return
-                                var cur = mapToItem(root.contentItem, 0, mouse.y).y
-                                controller.setSummaryHeight((startH + (cur - startY)) / ui)
-                            }
-                        }
-                    }
-
-                    // Speed-style summary card
+                    // Speed-style summary card (drag its bottom edge to resize height)
                     Rectangle {
                         id: summaryCard
                         Layout.fillWidth: true
@@ -1412,6 +1386,33 @@ ApplicationWindow {
                                 Label { text: "MULTI " + root.stat("multistreamTransponders"); color: root.cMuted; font.pixelSize: s(9) }
                                 Item { Layout.fillWidth: true }
                                 Label { text: root.stat("satellites") + " sats"; color: root.cDim; font.pixelSize: s(9) }
+                            }
+                        }
+
+                        // Bottom resize handle — drag to change summary panel height
+                        Rectangle {
+                            id: summaryResizeHandle
+                            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                            height: s(6)
+                            color: summaryResizeHandleMa.containsMouse || summaryResizeHandleMa.pressed ? root.a(root.cAccent, 0.16) : "transparent"
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: s(38); height: s(2); radius: 1
+                                color: summaryResizeHandleMa.containsMouse || summaryResizeHandleMa.pressed ? root.cAccent : "transparent"
+                            }
+                            MouseArea {
+                                id: summaryResizeHandleMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.SplitVCursor
+                                property real startY: 0
+                                property real startH: 0
+                                onPressed: (mouse) => { startY = mapToItem(root.contentItem, 0, mouse.y).y; startH = summaryCard.Layout.preferredHeight }
+                                onPositionChanged: (mouse) => {
+                                    if (!pressed) return
+                                    var cur = mapToItem(root.contentItem, 0, mouse.y).y
+                                    controller.setSummaryHeight((startH + (cur - startY)) / ui)
+                                }
                             }
                         }
                     }
