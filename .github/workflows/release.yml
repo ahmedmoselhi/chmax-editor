@@ -1,9 +1,6 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 env:
@@ -208,10 +205,27 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Compute next version
+        id: next
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tags = await github.paginate(github.rest.repos.listTags, { owner, repo, per_page: 100 });
+            const sem = tags
+              .map(t => t.name)
+              .filter(n => /^v?\d+\.\d+\.\d+$/.test(n))
+              .map(n => n.replace(/^v/, '').split('.').map(Number))
+              .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+            let [major, minor, patch] = sem.length ? sem[sem.length - 1] : [0, 0, 0];
+            const next = `v${major}.${minor}.${patch + 1}`;
+            core.setOutput('tag', next);
+            console.log(`existing=${sem.map(v => v.join('.')).join(',')} next=${next}`);
+
       - name: Publish release
         uses: softprops/action-gh-release@v3.0.5
         with:
-          tag_name: v1.0.0
+          tag_name: ${{ steps.next.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: |
             dist/*.exe
