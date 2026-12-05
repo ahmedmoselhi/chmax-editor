@@ -28,9 +28,15 @@ int main(int argc, char* argv[]) {
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
+    const QStringList args = QCoreApplication::arguments();
+    const bool smokeTest = args.contains(QStringLiteral("--smoke-test"));
+
     QmlController controller;
-    if (argc > 1) {
-        controller.openFile(QString::fromLocal8Bit(argv[1]));
+    for (int i = 1; i < args.size(); ++i) {
+        if (args.at(i).startsWith(QStringLiteral("--")))
+            continue;
+        controller.openFile(args.at(i));
+        break;
     }
 
     QQmlApplicationEngine engine;
@@ -43,6 +49,9 @@ int main(int argc, char* argv[]) {
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);
     engine.load(url);
+
+    if (smokeTest)
+        return engine.rootObjects().isEmpty() ? 1 : 0;
 
     return app.exec();
 }

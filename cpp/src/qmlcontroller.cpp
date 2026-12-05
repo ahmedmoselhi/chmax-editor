@@ -9,6 +9,10 @@
 #include <QFileDialog>
 #include <algorithm>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
 namespace {
 
 // Keep the receiver's original JSON type when a value is edited in the generic
@@ -69,6 +73,21 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     m_sidebarWidth = s.value(QStringLiteral("layout/sidebarWidth"), 320.0).toDouble();
     m_inspectorHeight = s.value(QStringLiteral("layout/inspectorHeight"), 200.0).toDouble();
     newFile();
+}
+
+// ntdll!wine_get_version is exported by every Wine build (including the ones
+// bundled with Bottles).  Detecting it lets the UI avoid work that Wine cannot
+// pace properly, such as the decorative pulse animations.
+bool QmlController::underWine() const {
+#ifdef Q_OS_WIN
+    static const bool wine = []() {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+    }();
+    return wine;
+#else
+    return false;
+#endif
 }
 
 QmlController::DocState* QmlController::current() {

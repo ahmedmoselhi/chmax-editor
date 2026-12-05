@@ -1,10 +1,10 @@
 # CHMax Editor
 
-A Linux desktop application for reading and editing CHMax set-top-box channel
-lists (`.chl`). It opens the concatenated-JSON format produced by CHMax
-receivers, lets you browse and edit satellites, transponders, channels and
-favourites, and writes the file back in the original layout so the receiver
-accepts it.
+A desktop application (Linux and Windows x64) for reading and editing CHMax
+set-top-box channel lists (`.chl`). It opens the concatenated-JSON format
+produced by CHMax receivers, lets you browse and edit satellites, transponders,
+channels and favourites, and writes the file back in the original layout so the
+receiver accepts it.
 
 The desktop UI is implemented natively in **C++ / Qt Quick (QML)**, reusing the
 byte-exact C++ core. No Python runtime is required.
@@ -46,9 +46,29 @@ Optional desktop integration: copy `chmax-editor.desktop` to
 - **Safety** — undo/redo, validation, renumbering (TV/radio separate ranges),
   atomic save with backup.
 - **Modern UI** — Office-style tabs/ribbon feel, light/dark themes, UI scale
-  **25% … 300%**, resizable layout, readable typography, context menus,
+  **60% … 300%**, resizable layout, readable typography, context menus,
   keyboard shortcuts, inspector panel, smooth transitions.
 - **Export & reload** — export current view CSV; reload from disk.
+
+## Windows build on Linux (Wine / Bottles)
+
+The Windows x64 releases run under Wine and [Bottles](https://usebottles.com/).
+Use `CHMaxEditor-Portable-x64-1.0.0.zip` rather than the installer (the
+installer targets `Program Files` and asks for administrator rights):
+
+1. Download and extract the portable zip.
+2. In Bottles, open a bottle and click **Add Shortcut**, then select
+   `chmax-editor.exe`.
+3. Launch the shortcut. You can also double-click the exe from the bottle's
+   drive from your file manager.
+
+The portable build bundles the Qt runtime, the QML assets and the MSVC C++
+runtime, so no `vcrun`/`dotnet` dependency has to be installed in the prefix.
+It detects Wine at startup and disables its two decorative pulse animations,
+which otherwise keep Wine busy repainting the whole window because Wine has no
+vsync for them. If a particular runner still shows a black or empty window,
+add `QT_QUICK_BACKEND=software` to the shortcut's environment variables to use
+Qt's CPU renderer.
 
 ## Keyboard shortcuts
 

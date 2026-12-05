@@ -707,21 +707,23 @@ ApplicationWindow {
             name: "chevron-down"
             size: 13
         }
-        delegate: ItemDelegate {
-            id: comboItem
-            width: combo.width
-            implicitHeight: s(32)
-            contentItem: Label {
-                leftPadding: s(11); rightPadding: s(11)
-                verticalAlignment: Text.AlignVCenter
-                text: comboItem.text
-                color: root.cText
-                font.pixelSize: s(12)
-                elide: Text.ElideRight
-            }
-            background: Rectangle {
-                radius: s(6)
-                color: comboItem.highlighted ? root.cHover : "transparent"
+        delegate: Component {
+            ItemDelegate {
+                id: comboItem
+                width: combo.width
+                implicitHeight: s(32)
+                contentItem: Label {
+                    leftPadding: s(11); rightPadding: s(11)
+                    verticalAlignment: Text.AlignVCenter
+                    text: comboItem.text
+                    color: root.cText
+                    font.pixelSize: s(12)
+                    elide: Text.ElideRight
+                }
+                background: Rectangle {
+                    radius: s(6)
+                    color: comboItem.highlighted ? root.cHover : "transparent"
+                }
             }
         }
         popup: Popup {
@@ -889,7 +891,7 @@ ApplicationWindow {
         id: appMenu
         padding: s(5)
         implicitWidth: s(238)
-        delegate: AppMenuItem { }
+        delegate: Component { AppMenuItem { } }
         background: Rectangle {
             implicitWidth: s(238)
             implicitHeight: s(36)
@@ -1393,7 +1395,9 @@ ApplicationWindow {
                         Rectangle {
                             width: s(7); height: s(7); radius: 4
                             color: root.cGood
-                            SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.45; duration: 1100 } NumberAnimation { to: 1.0; duration: 1100 } }
+                            // Wine/Bottles has no vsync for these tiny pulses and
+                            // ends up repainting the whole window non-stop.
+                            SequentialAnimation on opacity { running: !controller.underWine; loops: Animation.Infinite; NumberAnimation { to: 0.45; duration: 1100 } NumberAnimation { to: 1.0; duration: 1100 } }
                         }
                         Label { text: "Byte-exact CHL"; color: root.cMuted; font.pixelSize: s(9) }
                         Item { Layout.fillWidth: true }
@@ -2092,7 +2096,7 @@ ApplicationWindow {
                                         Rectangle {
                                             width: s(6); height: s(6); radius: 3
                                             color: root.cAccent
-                                            SequentialAnimation on opacity { loops: Animation.Infinite; NumberAnimation { to: 0.35; duration: 950 } NumberAnimation { to: 1.0; duration: 950 } }
+                                            SequentialAnimation on opacity { running: !controller.underWine; loops: Animation.Infinite; NumberAnimation { to: 0.35; duration: 950 } NumberAnimation { to: 1.0; duration: 950 } }
                                         }
                                         ColumnLayout {
                                             spacing: 0

@@ -35,7 +35,16 @@ jobs:
         run: cmake --build build --config Release
 
       - name: Deploy Qt
-        run: ${{ steps.install-qt.outputs.qt-root-dir }}/bin/windeployqt.exe --release --qmldir ${{ github.workspace }}/cpp/qml build/Release/chmax-editor.exe
+        run: ${{ steps.install-qt.outputs.qt-root-dir }}/bin/windeployqt.exe --release --compiler-runtime --qmldir ${{ github.workspace }}/cpp/qml build/Release/chmax-editor.exe
+
+      - name: Smoke test QML
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_QUICK_BACKEND = 'software'
+          $env:QT_PLUGIN_PATH = '${{ steps.install-qt.outputs.qt-root-dir }}/plugins'
+          & build/Release/chmax-editor.exe --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "QML smoke test failed with exit code $LASTEXITCODE" }
 
       - name: Stage portable
         shell: pwsh
@@ -104,6 +113,8 @@ jobs:
 
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
+      - name: Smoke test QML
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/chmax-editor --smoke-test
 
       - name: Package DEB
         run: |
@@ -147,6 +158,8 @@ jobs:
 
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
+      - name: Smoke test QML
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/chmax-editor --smoke-test
 
       - name: Package RPM
         run: |
@@ -182,6 +195,8 @@ jobs:
 
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
+      - name: Smoke test QML
+        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/chmax-editor --smoke-test
 
       - name: Package AppImage
         run: |

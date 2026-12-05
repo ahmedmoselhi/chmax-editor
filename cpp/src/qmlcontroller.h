@@ -19,6 +19,7 @@ class QmlController : public QObject {
     Q_PROPERTY(int sortColumn READ sortColumn NOTIFY sortChanged)
     Q_PROPERTY(int sortOrder READ sortOrder NOTIFY sortChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
+    Q_PROPERTY(bool underWine READ underWine CONSTANT)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY uiScaleChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
     Q_PROPERTY(int visibleCount READ visibleCount NOTIFY countsChanged)
@@ -65,6 +66,7 @@ public:
     int sortColumn() const { return m_sortColumn; }
     int sortOrder() const { return static_cast<int>(m_sortOrder); }
     bool dark() const { return m_dark; }
+    bool underWine() const;
     double uiScale() const { return m_scale; }
     int totalCount() const;
     int visibleCount() const;
