@@ -71,7 +71,7 @@ ApplicationWindow {
     readonly property color cGradB: t.gradB
 
     readonly property string appVersion: "1.0.0"
-    readonly property real defaultUiScale: 1.2
+    readonly property real defaultUiScale: 1.0
 
     palette.window: cBg1
     palette.windowText: cText
@@ -153,7 +153,7 @@ ApplicationWindow {
     }
 
     function bumpScale(delta) {
-        controller.setUiScale(Math.max(0.8, Math.min(1.6, controller.uiScale + delta)))
+        controller.setUiScale(Math.max(0.6, Math.min(3.0, controller.uiScale + delta)))
     }
 
     function resetScale() { controller.setUiScale(root.defaultUiScale) }
@@ -665,32 +665,6 @@ ApplicationWindow {
         MouseArea { id: navMa; anchors.fill: parent; hoverEnabled: true; onClicked: nav.clicked() }
     }
 
-    component SidebarAction: Rectangle {
-        id: action
-        property string label: ""
-        property string icon: ""
-        signal clicked()
-        implicitHeight: s(33)
-        radius: s(8)
-        color: actionMa.pressed ? root.a(root.cAccent, 0.16) : actionMa.containsMouse ? root.cHover : "transparent"
-        Behavior on color { ColorAnimation { duration: 100 } }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: s(11); anchors.rightMargin: s(9)
-            spacing: s(9)
-            AppIcon { name: action.icon; size: 15; opacity: 0.85 }
-            Label {
-                text: action.label
-                color: actionMa.containsMouse ? root.cText : root.cMuted
-                font.pixelSize: s(11)
-                elide: Text.ElideRight
-                Layout.fillWidth: true
-            }
-            AppIcon { name: "chevron-right"; size: 12; opacity: 0.32 }
-        }
-        MouseArea { id: actionMa; anchors.fill: parent; hoverEnabled: true; onClicked: action.clicked() }
-    }
-
     component AppField: TextField {
         id: field
         font.pixelSize: s(12)
@@ -1079,6 +1053,11 @@ ApplicationWindow {
                     onClicked: controller.dark = !controller.dark
                 }
                 IconButton {
+                    icon: "wrench"
+                    tip: "Tools — validate, export, renumber, reload"
+                    onClicked: toolsMenu.popup()
+                }
+                IconButton {
                     id: settingsButton
                     icon: "settings"
                     tip: "Application menu"
@@ -1336,28 +1315,6 @@ ApplicationWindow {
                     }
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: root.cBorderSoft; Layout.topMargin: s(2); Layout.bottomMargin: s(2) }
-
-                    SectionLabel { text: "TOOLS"; Layout.leftMargin: s(4) }
-                    SidebarAction {
-                        Layout.fillWidth: true
-                        label: "Validate file"; icon: "validate"
-                        onClicked: { validateDialog.text = controller.validate(); validateDialog.open() }
-                    }
-                    SidebarAction {
-                        Layout.fillWidth: true
-                        label: "Export CSV"; icon: "export"
-                        onClicked: exportDialog.open()
-                    }
-                    SidebarAction {
-                        Layout.fillWidth: true
-                        label: "Renumber"; icon: "renumber"
-                        onClicked: controller.renumber()
-                    }
-                    SidebarAction {
-                        Layout.fillWidth: true
-                        label: "Reload from disk"; icon: "reload"
-                        onClicked: controller.reload()
-                    }
 
                     // Speed-style summary card
                     Rectangle {
@@ -1697,7 +1654,7 @@ ApplicationWindow {
                                         IconButton { icon: "delete"; tip: "Delete"; iconSize: 15; danger: true; enabled: controller.hasSelection; onClicked: controller.deleteSelection() }
                                         Rectangle { width: 1; height: s(20); color: root.cBorderSoft; Layout.leftMargin: s(3); Layout.rightMargin: s(3) }
                                         IconButton { icon: "sort"; tip: "Sort"; iconSize: 15; visible: controller.mode === 0; onClicked: sortChannelsMenu.popup() }
-                                        IconButton { icon: "filter"; tip: "Stream tools"; iconSize: 15; onClicked: mainMenu.popup() }
+                                        IconButton { icon: "wrench"; tip: "Tools"; iconSize: 15; onClicked: toolsMenu.popup() }
 
                                         Item { Layout.fillWidth: true }
 
@@ -2312,8 +2269,8 @@ ApplicationWindow {
                         id: uiScaleSlider
                         Layout.preferredWidth: s(96)
                         Layout.preferredHeight: s(20)
-                        from: 0.8
-                        to: 1.6
+                        from: 0.6
+                        to: 3.0
                         stepSize: 0.05
                         value: controller.uiScale
                         leftPadding: s(6)
@@ -2747,6 +2704,21 @@ ApplicationWindow {
         AppMenuItem { text: "Sort by Frequency"; iconName: "sort"; onTriggered: controller.sortChannels("frequency") }
         AppMenuItem { text: "Sort by Provider"; iconName: "channels"; onTriggered: controller.sortChannels("provider") }
         AppMenuItem { text: "Sort by SID"; iconName: "signal"; onTriggered: controller.sortChannels("sid") }
+    }
+
+    AppMenu {
+        id: toolsMenu
+        AppMenuItem {
+            text: "Validate file"; iconName: "validate"
+            onTriggered: { validateDialog.text = controller.validate(); validateDialog.open() }
+        }
+        AppMenuItem { text: "Export CSV…"; iconName: "export"; onTriggered: exportDialog.open() }
+        AppMenuSeparator { }
+        AppMenuItem { text: "Renumber"; iconName: "renumber"; onTriggered: controller.renumber() }
+        AppMenuItem { text: "Reload from disk"; iconName: "reload"; onTriggered: controller.reload() }
+        AppMenuSeparator { }
+        AppMenuItem { text: "Multistream…"; iconName: "multistream"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
+        AppMenuItem { text: "T2-MI…"; iconName: "t2mi"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
     }
 
     AppMenu {

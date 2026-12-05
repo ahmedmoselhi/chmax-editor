@@ -60,7 +60,7 @@ QmlController::DocState makeEmptyState() {
 QmlController::QmlController(QObject* parent) : QObject(parent) {
     QSettings s(QStringLiteral("CHMax"), QStringLiteral("CHMaxEditor"));
     m_dark = s.value(QStringLiteral("ui/dark"), true).toBool();
-    m_scale = s.value(QStringLiteral("ui/scale"), 1.2).toDouble();
+    m_scale = s.value(QStringLiteral("ui/scale"), 1.0).toDouble();
     m_windowX = s.value(QStringLiteral("window/x"), 80).toInt();
     m_windowY = s.value(QStringLiteral("window/y"), 60).toInt();
     m_windowWidth = s.value(QStringLiteral("window/width"), 1680).toInt();
