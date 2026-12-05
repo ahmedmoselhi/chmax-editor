@@ -37,15 +37,6 @@ jobs:
       - name: Deploy Qt
         run: ${{ steps.install-qt.outputs.qt-root-dir }}/bin/windeployqt.exe --release --compiler-runtime --qmldir ${{ github.workspace }}/cpp/qml build/Release/chmax-editor.exe
 
-      - name: Smoke test QML
-        shell: pwsh
-        run: |
-          $env:QT_QPA_PLATFORM = 'offscreen'
-          $env:QT_QUICK_BACKEND = 'software'
-          $env:QT_PLUGIN_PATH = '${{ steps.install-qt.outputs.qt-root-dir }}/plugins'
-          & build/Release/chmax-editor.exe --smoke-test
-          if ($LASTEXITCODE -ne 0) { throw "QML smoke test failed with exit code $LASTEXITCODE" }
-
       - name: Stage portable
         shell: pwsh
         run: |
@@ -61,6 +52,18 @@ jobs:
           # and illustration assets that the interface loads at runtime.
           Copy-Item -Path (Join-Path (Resolve-Path 'cpp/qml') '*') -Destination (Join-Path $portable 'qml') -Recurse -Force
           Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/assets') 'chmax.svg') -Destination (Join-Path $portable 'assets/chmax.svg') -Force
+
+      # Run the staged layout exactly as the zip will ship it.  The offscreen
+      # plugin comes from the Qt installation because windeployqt only deploys
+      # the real platform plugin.
+      - name: Smoke test QML
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_QUICK_BACKEND = 'software'
+          $env:QT_PLUGIN_PATH = '${{ steps.install-qt.outputs.qt-root-dir }}/plugins'
+          $p = Start-Process -FilePath 'dist/portable/chmax-editor.exe' -ArgumentList '--smoke-test' -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "QML smoke test failed with exit code $($p.ExitCode)" }
 
       - name: Install NSIS
         run: choco install nsis -y
@@ -114,7 +117,9 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
       - name: Smoke test QML
-        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/chmax-editor --smoke-test
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/chmax-smoke"
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/chmax-smoke/bin/chmax-editor" --smoke-test
 
       - name: Package DEB
         run: |
@@ -159,7 +164,9 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
       - name: Smoke test QML
-        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/chmax-editor --smoke-test
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/chmax-smoke"
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/chmax-smoke/bin/chmax-editor" --smoke-test
 
       - name: Package RPM
         run: |
@@ -196,7 +203,9 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
       - name: Smoke test QML
-        run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build/chmax-editor --smoke-test
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/chmax-smoke"
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/chmax-smoke/bin/chmax-editor" --smoke-test
 
       - name: Package AppImage
         run: |
