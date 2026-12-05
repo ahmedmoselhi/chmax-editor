@@ -18,6 +18,7 @@ int main(int argc, char* argv[]) {
     const QString appDir = QCoreApplication::applicationDirPath();
     QString iconPath = QDir(appDir).filePath(QStringLiteral("../assets/chmax.svg"));
     if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("../share/chmax-editor/assets/chmax.svg"));
+    if (!QFile::exists(iconPath)) iconPath = QDir(appDir).filePath(QStringLiteral("assets/chmax.svg"));
     app.setWindowIcon(QIcon(iconPath));
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -30,10 +31,9 @@ int main(int argc, char* argv[]) {
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("controller"), &controller);
 
-    QString qmlPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../qml/Main.qml"));
-    if (!QFile::exists(qmlPath)) {
-        qmlPath = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../share/chmax-editor/qml/Main.qml"));
-    }
+    QString qmlPath = QDir(appDir).filePath(QStringLiteral("qml/Main.qml"));
+    if (!QFile::exists(qmlPath)) qmlPath = QDir(appDir).filePath(QStringLiteral("../qml/Main.qml"));
+    if (!QFile::exists(qmlPath)) qmlPath = QDir(appDir).filePath(QStringLiteral("../share/chmax-editor/qml/Main.qml"));
     QUrl url = QUrl::fromLocalFile(qmlPath);
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); }, Qt::QueuedConnection);

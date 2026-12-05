@@ -43,7 +43,8 @@ jobs:
           $portable = (Resolve-Path 'dist/portable').Path
           New-Item -ItemType Directory -Path (Join-Path $portable 'qml') -Force | Out-Null
           New-Item -ItemType Directory -Path (Join-Path $portable 'assets') -Force | Out-Null
-          Get-ChildItem -Path $buildRelease -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $portable -Force }
+          Get-ChildItem -Path $buildRelease -Force | Out-Null
+          Copy-Item -Path (Join-Path $buildRelease '*') -Destination $portable -Recurse -Force
           Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/qml') 'Main.qml') -Destination (Join-Path $portable 'qml/Main.qml') -Force
           Copy-Item -LiteralPath (Join-Path (Resolve-Path 'cpp/assets') 'chmax.svg') -Destination (Join-Path $portable 'assets/chmax.svg') -Force
 
