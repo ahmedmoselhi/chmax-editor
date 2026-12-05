@@ -106,7 +106,7 @@ jobs:
         run: |
           sudo apt-get install -y dpkg-dev
           cmake --install build --prefix /tmp/chmax-install/usr
-          rm -rf /tmp/chmax-deb && mkdir -p /tmp/chmax-deb/DEBIAN
+          rm -rf /tmp/chmax-deb && mkdir -p /tmp/chmax-deb/DEBIAN /tmp/chmax-deb/usr
           cat > /tmp/chmax-deb/DEBIAN/control <<'EOF'
           Package: chmax-editor
           Version: 1.0.0
@@ -116,8 +116,8 @@ jobs:
           Maintainer: Ahmed Moselhi
           Description: CHMax channel list editor
           EOF
-          cp -a /tmp/chmax-install/usr/. /tmp/chmax-deb/
-          dpkg-deb -b /tmp/chmax-deb /tmp/chmax-editor_1.0.0_amd64.deb
+          cp -a /tmp/chmax-install/usr/. /tmp/chmax-deb/usr/
+          dpkg-deb --root-owner-group -b /tmp/chmax-deb /tmp/chmax-editor_1.0.0_amd64.deb
 
       - uses: actions/upload-artifact@v7.0.2
         with:
