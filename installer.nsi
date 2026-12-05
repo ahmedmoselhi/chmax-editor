@@ -16,8 +16,6 @@ Page directory
 Page components
 Page instfiles
 
-UninstallPage uninstconfirm
-
 Section "Main" Main
     SetOutPath "$INSTDIR"
     File /r "dist\portable\*"
