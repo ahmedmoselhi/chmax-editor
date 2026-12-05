@@ -34,6 +34,12 @@ add_executable(chmax-editor
     cpp/src/theme_stub.cpp
 )
 
+# Windows icon resource (embeds chmax.ico into the .exe so the exe and
+# shortcuts show the CHMax icon instead of a generic application icon).
+if(WIN32)
+    target_sources(chmax-editor PRIVATE cpp/src/chmax.rc)
+endif()
+
 target_link_libraries(chmax-editor PRIVATE
     Qt6::Core
     Qt6::Gui

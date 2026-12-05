@@ -3,7 +3,7 @@
 !ifdef VERSION
   !define APP_VERSION "${VERSION}"
 !else
-  !define APP_VERSION "1.0.2"
+  !define APP_VERSION "1.0.4"
 !endif
 
 Name "CHMax Editor"
@@ -32,7 +32,7 @@ Section "Main" Main
 SectionEnd
 
 Section /o "Desktop Shortcut" DesktopShortcut
-    CreateShortCut "$DESKTOP\CHMax Editor.lnk" "$INSTDIR\chmax-editor.exe" "" "$INSTDIR\chmax-editor.exe" 0
+    CreateShortCut "$DESKTOP\CHMax Editor.lnk" "$INSTDIR\chmax-editor.exe" "" "$INSTDIR\chmax-editor.exe" 0 1
 SectionEnd
 
 Section Uninstall

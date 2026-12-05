@@ -2116,7 +2116,8 @@ ApplicationWindow {
                                 onPositionChanged: (mouse) => {
                                     if (!pressed) return
                                     var cur = mapToItem(root.contentItem, mouse.x, 0).x
-                                    controller.setInspectorWidth((startW + (cur - startX)) / ui)
+                                    // Inspector panel is on the right: dragging right shrinks it
+                                    controller.setInspectorWidth((startW - (cur - startX)) / ui)
                                 }
                             }
                         }
@@ -2227,7 +2228,7 @@ ApplicationWindow {
                                                 RowLayout {
                                                     anchors.fill: parent
                                                     anchors.leftMargin: s(14); anchors.rightMargin: s(14)
-                                                    spacing: s(8)
+                                                    spacing: s(6)
                                                     Label {
                                                         text: modelData.key
                                                         color: first ? root.cAccent : root.cDim
@@ -2235,16 +2236,16 @@ ApplicationWindow {
                                                         font.bold: first
                                                         font.letterSpacing: 0.3
                                                         elide: Text.ElideRight
-                                                        Layout.preferredWidth: s(104)
+                                                        Layout.preferredWidth: s(76)
                                                     }
                                                     Label {
                                                         text: modelData.value
                                                         color: root.cText
                                                         font.pixelSize: s(11)
                                                         font.bold: first
-                                                        elide: Text.ElideRight
                                                         horizontalAlignment: Text.AlignRight
                                                         Layout.fillWidth: true
+                                                        wrapMode: Text.NoWrap
                                                     }
                                                 }
                                                 Rectangle {
