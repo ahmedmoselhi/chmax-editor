@@ -8,7 +8,6 @@ on:
 
 env:
   QT_VERSION: '6.5.1'
-  APP_VERSION: '1.0.0'
   APP_NAME: chmax-editor
 
 jobs:
@@ -18,6 +17,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
+
+      - name: Read version from version.txt
+        shell: pwsh
+        run: |
+          $v = (Get-Content 'version.txt' -TotalCount 1).Trim()
+          if (-not $v) { throw 'version.txt is empty' }
+          echo "APP_VERSION=$v" >> $env:GITHUB_ENV
+          echo "Using version: $v"
 
       - name: Install Qt
         id: install-qt
@@ -29,7 +36,7 @@ jobs:
           arch: win64_msvc2019_64
 
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake -DAPP_VERSION=${{ env.APP_VERSION }}
 
       - name: Build
         run: cmake --build build --config Release
@@ -111,12 +118,12 @@ jobs:
           $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
           if (-not $makensis) { $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe' }
           if (-not (Test-Path $makensis)) { $makensis = Join-Path $env:ChocolateyInstall 'lib/nsis/tools/makensis.exe' }
-          & $makensis installer.nsi
+          & $makensis /DVERSION=${{ env.APP_VERSION }} installer.nsi
 
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: windows-setup-x64
-          path: dist/CHMaxEditor-Setup-1.0.0-x64.exe
+          path: dist/CHMaxEditor-Setup-${{ env.APP_VERSION }}-x64.exe
 
       - name: Compress portable
         shell: pwsh
@@ -138,6 +145,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
+      - name: Read version from version.txt
+        shell: bash
+        run: |
+          v=$(sed -n '1p' version.txt | tr -d '[:space:]')
+          if [ -z "$v" ]; then echo "version.txt is empty" >&2; exit 1; fi
+          echo "APP_VERSION=$v" >> $GITHUB_ENV
+          echo "Using version: $v"
+
       - name: Install Qt
         id: install-qt
         uses: jurplel/install-qt-action@v4.5.0
@@ -151,7 +166,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build dpkg-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file
 
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake -DAPP_VERSION=${{ env.APP_VERSION }}
       - run: cmake --build build
       - name: Smoke test QML
         run: |
@@ -163,9 +178,9 @@ jobs:
           sudo apt-get install -y dpkg-dev
           cmake --install build --prefix /tmp/chmax-install/usr
           rm -rf /tmp/chmax-deb && mkdir -p /tmp/chmax-deb/DEBIAN /tmp/chmax-deb/usr
-          cat > /tmp/chmax-deb/DEBIAN/control <<'EOF'
+          cat > /tmp/chmax-deb/DEBIAN/control <<EOF
           Package: chmax-editor
-          Version: 1.0.0
+          Version: ${{ env.APP_VERSION }}
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -173,17 +188,25 @@ jobs:
           Description: CHMax channel list editor
           EOF
           cp -a /tmp/chmax-install/usr/. /tmp/chmax-deb/usr/
-          dpkg-deb --root-owner-group -b /tmp/chmax-deb /tmp/chmax-editor_1.0.0_amd64.deb
+          dpkg-deb --root-owner-group -b /tmp/chmax-deb /tmp/chmax-editor_${{ env.APP_VERSION }}_amd64.deb
 
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-deb
-          path: /tmp/chmax-editor_1.0.0_amd64.deb
+          path: /tmp/chmax-editor_${{ env.APP_VERSION }}_amd64.deb
 
   build-linux-rpm:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Read version from version.txt
+        shell: bash
+        run: |
+          v=$(sed -n '1p' version.txt | tr -d '[:space:]')
+          if [ -z "$v" ]; then echo "version.txt is empty" >&2; exit 1; fi
+          echo "APP_VERSION=$v" >> $GITHUB_ENV
+          echo "Using version: $v"
 
       - name: Install Qt
         id: install-qt
@@ -198,7 +221,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build rpm libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file
 
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake -DAPP_VERSION=${{ env.APP_VERSION }}
       - run: cmake --build build
       - name: Smoke test QML
         run: |
@@ -212,17 +235,25 @@ jobs:
           cmake --install build --prefix /tmp/chmax-install/usr
           # Package with the prefix applied so the payload installs under /usr
           # (bin/, share/) instead of carrying the staging path.
-          fpm -s dir -t rpm -n chmax-editor -v 1.0.0 -C /tmp/chmax-install -p /tmp/chmax-editor-1.0.0-1.x86_64.rpm usr
+          fpm -s dir -t rpm -n chmax-editor -v ${{ env.APP_VERSION }} -C /tmp/chmax-install -p /tmp/chmax-editor-${{ env.APP_VERSION }}-1.x86_64.rpm usr
 
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-rpm
-          path: /tmp/chmax-editor-1.0.0-1.x86_64.rpm
+          path: /tmp/chmax-editor-${{ env.APP_VERSION }}-1.x86_64.rpm
 
   build-linux-appimage:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - name: Read version from version.txt
+        shell: bash
+        run: |
+          v=$(sed -n '1p' version.txt | tr -d '[:space:]')
+          if [ -z "$v" ]; then echo "version.txt is empty" >&2; exit 1; fi
+          echo "APP_VERSION=$v" >> $GITHUB_ENV
+          echo "Using version: $v"
 
       - name: Install Qt
         id: install-qt
@@ -237,7 +268,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file appstream librsvg2-bin
 
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake -DAPP_VERSION=${{ env.APP_VERSION }}
       - run: cmake --build build
       - name: Smoke test QML
         run: |
@@ -256,12 +287,12 @@ jobs:
           rsvg-convert -w 256 -h 256 /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.svg -o /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.png
           rm -f /tmp/chmax-appdir/.DirIcon
           cp /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.png /tmp/chmax-appdir/.DirIcon
-          /tmp/appimagetool /tmp/chmax-appdir /tmp/CHMaxEditor-1.0.0-x86_64.AppImage
+          /tmp/appimagetool /tmp/chmax-appdir /tmp/CHMaxEditor-${{ env.APP_VERSION }}-x86_64.AppImage
 
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: linux-appimage
-          path: /tmp/CHMaxEditor-1.0.0-x86_64.AppImage
+          path: /tmp/CHMaxEditor-${{ env.APP_VERSION }}-x86_64.AppImage
 
   release:
     needs: [build-windows, build-linux-deb, build-linux-rpm, build-linux-appimage]

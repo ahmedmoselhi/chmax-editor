@@ -53,7 +53,7 @@ Optional desktop integration: copy `chmax-editor.desktop` to
 ## Windows build on Linux (Wine / Bottles)
 
 The Windows x64 releases run under Wine and [Bottles](https://usebottles.com/).
-Use `CHMaxEditor-Portable-x64-1.0.0.zip` rather than the installer (the
+Use `CHMaxEditor-Portable-x64-1.0.1.zip` rather than the installer (the
 installer targets `Program Files` and asks for administrator rights):
 
 1. Download and extract the portable zip.

@@ -70,7 +70,6 @@ ApplicationWindow {
     readonly property color cGradA: t.gradA
     readonly property color cGradB: t.gradB
 
-    readonly property string appVersion: "1.0.0"
     readonly property real defaultUiScale: 1.0
 
     palette.window: cBg1
@@ -1401,7 +1400,7 @@ ApplicationWindow {
                         }
                         Label { text: "Byte-exact CHL"; color: root.cMuted; font.pixelSize: s(9) }
                         Item { Layout.fillWidth: true }
-                        Label { text: "v" + root.appVersion; color: root.cDim; font.pixelSize: s(9) }
+                        Label { text: "v" + appVersion; color: root.cDim; font.pixelSize: s(9) }
                     }
                 }
             }

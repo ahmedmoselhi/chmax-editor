@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
-project(CHMaxEditor VERSION 1.0.0 LANGUAGES CXX)
+# Application version is read from version.txt at the repo root.  Bump that
+# file (e.g. 1.0.0 -> 1.0.1) on every software change; the build, installer
+# and release workflow all derive the version from it.
+file(STRINGS "${CMAKE_SOURCE_DIR}/version.txt" _CHMAX_APP_VERSION LIMIT_COUNT 1)
+string(STRIP "${_CHMAX_APP_VERSION}" _CHMAX_APP_VERSION)
+if(NOT _CHMAX_APP_VERSION)
+    set(_CHMAX_APP_VERSION "0.0.0")
+endif()
+project(CHMaxEditor VERSION ${_CHMAX_APP_VERSION} LANGUAGES CXX)
 
 find_package(Qt6 REQUIRED COMPONENTS
     Core

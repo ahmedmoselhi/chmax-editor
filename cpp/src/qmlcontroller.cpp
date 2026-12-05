@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QFileDialog>
+#include <QTimer>
 #include <algorithm>
 
 #ifdef Q_OS_WIN
@@ -78,6 +79,10 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     m_windowMaximized = s.value(QStringLiteral("window/maximized"), false).toBool();
     m_sidebarWidth = s.value(QStringLiteral("layout/sidebarWidth"), 320.0).toDouble();
     m_inspectorHeight = s.value(QStringLiteral("layout/inspectorHeight"), 200.0).toDouble();
+
+    m_settingsSaveTimer.setSingleShot(true);
+    connect(&m_settingsSaveTimer, &QTimer::timeout, this, [this] { saveSettings(); });
+
     newFile();
 }
 
@@ -305,11 +310,11 @@ void QmlController::setDark(bool dark) {
 }
 
 void QmlController::setUiScale(double scale) {
-    const double clamped = qBound(0.8, scale, 1.8);
+    const double clamped = qBound(0.6, scale, 3.0);
     if (qFuzzyCompare(clamped + 1.0, m_scale + 1.0)) return;
     m_scale = clamped;
-    saveSettings();
     emit uiScaleChanged();
+    m_settingsSaveTimer.start(400);
 }
 
 void QmlController::saveWindowGeometry(int x, int y, int width, int height, bool maximized) {
@@ -323,16 +328,16 @@ void QmlController::setSidebarWidth(double width) {
     const double clamped = qBound(220.0, width, 560.0);
     if (qFuzzyCompare(m_sidebarWidth + 1.0, clamped + 1.0)) return;
     m_sidebarWidth = clamped;
-    saveSettings();
     emit layoutChanged();
+    m_settingsSaveTimer.start(400);
 }
 
 void QmlController::setInspectorHeight(double height) {
     const double clamped = qBound(120.0, height, 520.0);
     if (qFuzzyCompare(m_inspectorHeight + 1.0, clamped + 1.0)) return;
     m_inspectorHeight = clamped;
-    saveSettings();
     emit layoutChanged();
+    m_settingsSaveTimer.start(400);
 }
 
 void QmlController::sortByColumn(int column) {

@@ -4,6 +4,7 @@
 #include "model.h"
 
 #include <QObject>
+#include <QTimer>
 #include <QAbstractItemModel>
 #include <QStringList>
 #include <QVariant>
@@ -178,4 +179,8 @@ private:
     bool m_windowMaximized = false;
     double m_sidebarWidth = 320.0;
     double m_inspectorHeight = 200.0;
+    // Debounces saveSettings() so a slider/splitter drag does not hammer the
+    // disk (or the Windows registry) on every mouse move.  The UI itself stays
+    // live via the property signals; only the settings write is deferred.
+    QTimer m_settingsSaveTimer;
 };

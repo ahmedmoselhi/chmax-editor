@@ -9,6 +9,25 @@
 #include <QIcon>
 #include <QDir>
 #include <QFile>
+#include <QTextStream>
+
+static QString readAppVersion() {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        QDir(appDir).filePath(QStringLiteral("version.txt")),
+        QDir(appDir).filePath(QStringLiteral("../version.txt")),
+        QDir(appDir).filePath(QStringLiteral("../../version.txt")),
+        QCoreApplication::applicationDirPath() + QStringLiteral("/version.txt"),
+    };
+    for (const QString& path : candidates) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            QString v = QTextStream(&f).readAll().trimmed();
+            if (!v.isEmpty()) return v;
+        }
+    }
+    return QStringLiteral("0.0.0");
+}
 
 int main(int argc, char* argv[]) {
     qputenv("QML_DISABLE_DISK_CACHE", "1");
@@ -41,6 +60,9 @@ int main(int argc, char* argv[]) {
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("controller"), &controller);
+    // Expose the version from version.txt so the UI always shows the build
+    // version without hardcoding it in QML.
+    engine.rootContext()->setContextProperty(QStringLiteral("appVersion"), readAppVersion());
 
     QString qmlPath = QDir(appDir).filePath(QStringLiteral("qml/Main.qml"));
     if (!QFile::exists(qmlPath)) qmlPath = QDir(appDir).filePath(QStringLiteral("../qml/Main.qml"));
