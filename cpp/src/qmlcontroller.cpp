@@ -791,7 +791,32 @@ QString QmlController::exportFileDialog() {
         QStringLiteral("CSV files (*.csv)"), &selectedFilter);
 }
 
-QString QmlController::validate() { auto* c = current(); return c && c->doc ? c->doc->validate().join('\n') : QString(); }
+QString QmlController::validate() {
+    auto* c = current();
+    if (!c || !c->doc) return QStringLiteral("No document loaded");
+    const QStringList issues = c->doc->validate();
+    QStringList lines;
+    lines << QStringLiteral("CHMax document");
+    lines << QStringLiteral("  Satellites: %1").arg(c->doc->sats.size());
+    lines << QStringLiteral("  Transponders: %1").arg(c->doc->tps.size());
+    qlonglong tvCount = 0;
+    qlonglong radioCount = 0;
+    for (const JObjectPtr& channel : c->doc->channels) {
+        const QString kind = channel->string("TVType", QStringLiteral("TV"));
+        if (kind == QStringLiteral("TV")) ++tvCount;
+        else if (kind == QStringLiteral("Radio")) ++radioCount;
+    }
+    lines << QStringLiteral("  Channels: %1 (TV %2 · Radio %3)")
+            .arg(QString::number(c->doc->channels.size()), QString::number(tvCount), QString::number(radioCount));
+    lines << QStringLiteral("  Favourites: %1").arg(c->doc->favs.size());
+    if (issues.isEmpty()) {
+        lines << QStringLiteral("Validation: OK - no issues found");
+    } else {
+        for (const QString& issue : issues) lines << issue;
+        lines << QStringLiteral("%1 issue(s) found").arg(issues.size());
+    }
+    return lines.join('\n');
+}
 void QmlController::reload() { auto* c = current(); if (c && !c->doc->path.isEmpty()) { QString p = c->doc->path; c->doc = ChlDocument::load(p); rebuild(); } }
 QVariantMap QmlController::t2miSummaryMap() {
     QVariantMap out;

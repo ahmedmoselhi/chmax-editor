@@ -24,6 +24,15 @@ int typeRank(const JObjectPtr& object) {
     return 9;
 }
 
+QSet<qlonglong> referencedIndexes(const JObjectPtr& object, const QString& key) {
+    QSet<qlonglong> result;
+    if (!object) return result;
+    const JValue* value = object->get(key);
+    if (!value || !value->isArray()) return result;
+    for (const JValue& item : value->items()) result.insert(item.toInt(-1));
+    return result;
+}
+
 qlonglong parseAngle(const JValue* value) {
     if (!value || value->isNull()) return 0;
     return value->toInt(0);
@@ -203,12 +212,15 @@ int ChlDocument::normalizeIndexes() {
 QStringList ChlDocument::validate() const {
     QStringList issues;
     QHash<QString, int> seen;
+    QHash<QString, QSet<qlonglong>> channelIndexes;
     for (const JObjectPtr& channel : channels) {
-        const QString key = channel->string("TVType", TV) + "|" +
-                            QString::number(channel->integer("Index", -1));
+        const QString kind = channel->string("TVType", TV);
+        const qlonglong index = channel->integer("Index", -1);
+        channelIndexes[kind].insert(index);
+        const QString key = kind + "|" + QString::number(index);
         seen[key] += 1;
         if (!tpByIndex.contains(channel->integer("TPIndex", -1))) {
-            issues.append(QStringLiteral("%1: missing transponder #%2")
+            issues.append(QStringLiteral("[error] %1: missing transponder #%2")
                               .arg(channel->string("Name", "?"))
                               .arg(channel->integer("TPIndex", -1)));
         }
@@ -216,16 +228,91 @@ QStringList ChlDocument::validate() const {
     for (auto it = seen.cbegin(); it != seen.cend(); ++it) {
         if (it.value() > 1) {
             const QStringList parts = it.key().split('|');
-            issues.append(QStringLiteral("Duplicate %1 index %2 (%3 channels)")
+            issues.append(QStringLiteral("[error] Duplicate %1 index %2 (%3 channels)")
                               .arg(parts.value(0), parts.value(1))
                               .arg(it.value()));
         }
     }
+    QSet<qlonglong> satIndexes;
+    for (const JObjectPtr& sat : sats) {
+        const qlonglong index = sat->integer("Index", -1);
+        if (satIndexes.contains(index)) {
+            issues.append(QStringLiteral("[error] Duplicate satellite index %1").arg(index));
+        }
+        satIndexes.insert(index);
+    }
+    QSet<qlonglong> tpIndexes;
+    qlonglong tvCount = 0;
+    qlonglong radioCount = 0;
+    for (const JObjectPtr& channel : channels) {
+        const QString kind = channel->string("TVType", TV);
+        if (kind == TV) ++tvCount;
+        else if (kind == RADIO) ++radioCount;
+    }
     for (const JObjectPtr& tp : tps) {
+        const qlonglong index = tp->integer("Index", -1);
+        if (tpIndexes.contains(index)) {
+            issues.append(QStringLiteral("[error] Duplicate transponder index %1").arg(index));
+        }
+        tpIndexes.insert(index);
         if (!satByIndex.contains(tp->integer("SatIndex", -1))) {
-            issues.append(QStringLiteral("TP #%1: missing satellite #%2")
-                              .arg(tp->integer("Index", -1))
+            issues.append(QStringLiteral("[error] TP #%1: missing satellite #%2")
+                              .arg(index)
                               .arg(tp->integer("SatIndex", -1)));
+        }
+    }
+    for (const JObjectPtr& fav : favs) {
+        const QString favName = fav->string("Name", QStringLiteral("Favourite"));
+        const qlonglong favIndex = fav->integer("Index", -1);
+        for (const qlonglong ref : referencedIndexes(fav, "TVChs")) {
+            if (!channelIndexes[TV].contains(ref)) {
+                issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): missing TV channel #%3")
+                                  .arg(favName).arg(favIndex).arg(ref));
+            }
+        }
+        for (const qlonglong ref : referencedIndexes(fav, "RadioChs")) {
+            if (!channelIndexes[RADIO].contains(ref)) {
+                issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): missing Radio channel #%3")
+                                  .arg(favName).arg(favIndex).arg(ref));
+            }
+        }
+    }
+    // The index header must stay in sync with the real object counts.
+    if (indexObject) {
+        if (const JValue* value = indexObject->get("Sat")) {
+            const qlonglong declared = value->isNull() ? 0 : value->toInt(0);
+            if (declared != static_cast<qlonglong>(sats.size())) {
+                issues.append(QStringLiteral("[warning] Index header: satellite count mismatch (declared %1, actual %2)")
+                                  .arg(declared).arg(sats.size()));
+            }
+        }
+        if (const JValue* value = indexObject->get("TP")) {
+            const qlonglong declared = value->isNull() ? 0 : value->toInt(0);
+            if (declared != static_cast<qlonglong>(tps.size())) {
+                issues.append(QStringLiteral("[warning] Index header: transponder count mismatch (declared %1, actual %2)")
+                                  .arg(declared).arg(tps.size()));
+            }
+        }
+        if (const JValue* value = indexObject->get("ChTV")) {
+            const qlonglong declared = value->isNull() ? 0 : value->toInt(0);
+            if (declared != tvCount) {
+                issues.append(QStringLiteral("[warning] Index header: TV channel count mismatch (declared %1, actual %2)")
+                                  .arg(declared).arg(tvCount));
+            }
+        }
+        if (const JValue* value = indexObject->get("CHRadio")) {
+            const qlonglong declared = value->isNull() ? 0 : value->toInt(0);
+            if (declared != radioCount) {
+                issues.append(QStringLiteral("[warning] Index header: Radio channel count mismatch (declared %1, actual %2)")
+                                  .arg(declared).arg(radioCount));
+            }
+        }
+        if (const JValue* value = indexObject->get("FAV")) {
+            const qlonglong declared = value->isNull() ? 0 : value->toInt(0);
+            if (declared != static_cast<qlonglong>(favs.size())) {
+                issues.append(QStringLiteral("[warning] Index header: favourite count mismatch (declared %1, actual %2)")
+                                  .arg(declared).arg(favs.size()));
+            }
         }
     }
     return issues;
