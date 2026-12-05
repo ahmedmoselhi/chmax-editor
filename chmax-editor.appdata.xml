@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>chmax-editor</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>CHMax Editor</name>
+  <summary>Native C++ Qt Quick channel-list editor</summary>
+  <description>
+    <p>
+      CHMax Editor is a native C++ Qt Quick application for editing CHMax
+      .chl satellite channel-list files byte-exactly, with multistream/T2MI
+      handling, search/sorting, a library, favorites, an inspector, and CSV export.
+    </p>
+  </description>
+  <launchable type="desktop-id">chmax-editor.desktop</launchable>
+</component>

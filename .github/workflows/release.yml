@@ -173,7 +173,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev wget file appstream librsvg2-bin
 
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }}/lib/cmake
       - run: cmake --build build
@@ -185,6 +185,11 @@ jobs:
           wget -O /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x /tmp/linuxdeploy /tmp/appimagetool
           /tmp/linuxdeploy --appdir /tmp/chmax-appdir --executable /tmp/chmax-install/usr/bin/chmax-editor --desktop-file /tmp/chmax-install/usr/share/applications/chmax-editor.desktop --icon-file /tmp/chmax-install/usr/share/chmax-editor/assets/chmax.svg
+          mkdir -p /tmp/chmax-appdir/usr/share/metainfo
+          cp chmax-editor.appdata.xml /tmp/chmax-appdir/usr/share/metainfo/
+          rsvg-convert -w 256 -h 256 /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.svg -o /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.png
+          rm -f /tmp/chmax-appdir/.DirIcon
+          cp /tmp/chmax-appdir/usr/share/icons/hicolor/scalable/apps/chmax.png /tmp/chmax-appdir/.DirIcon
           /tmp/appimagetool /tmp/chmax-appdir /tmp/CHMaxEditor-1.0.0-x86_64.AppImage
 
       - uses: actions/upload-artifact@v7.0.2
