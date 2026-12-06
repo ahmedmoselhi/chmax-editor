@@ -173,22 +173,56 @@ jobs:
           cmake --install build --prefix "$RUNNER_TEMP/chmax-smoke"
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/chmax-smoke/bin/chmax-editor" --smoke-test
 
-      - name: Package DEB
+      - name: Package DEB with bundled Qt runtime
+        shell: bash
+        env:
+          QT_ROOT: ${{ steps.install-qt.outputs.qt-root-dir }}
         run: |
+          set -euo pipefail
           sudo apt-get install -y dpkg-dev
-          cmake --install build --prefix /tmp/chmax-install/usr
-          rm -rf /tmp/chmax-deb && mkdir -p /tmp/chmax-deb/DEBIAN /tmp/chmax-deb/usr
-          cat > /tmp/chmax-deb/DEBIAN/control <<EOF
+          install_root="$RUNNER_TEMP/chmax-install"
+          appdir="$RUNNER_TEMP/chmax-appdir"
+          package_root="$RUNNER_TEMP/chmax-deb"
+          linuxdeploy="$RUNNER_TEMP/linuxdeploy"
+          qt_plugin="$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
+          cmake --install build --prefix "$install_root/usr"
+          rm -rf "$appdir" "$package_root"
+          mkdir -p "$appdir"
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O "$linuxdeploy"
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O "$qt_plugin"
+          chmod +x "$linuxdeploy" "$qt_plugin"
+          QMAKE="$QT_ROOT/bin/qmake" \
+          QML_SOURCES_PATHS="$GITHUB_WORKSPACE/cpp/qml" \
+          LD_LIBRARY_PATH="$QT_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$linuxdeploy" --appdir "$appdir" \
+              --executable "$install_root/usr/bin/chmax-editor" \
+              --desktop-file "$install_root/usr/share/applications/chmax-editor.desktop" \
+              --icon-file "$install_root/usr/share/chmax-editor/assets/chmax.svg" \
+              --plugin qt
+          cp version.txt "$appdir/version.txt"
+
+          mkdir -p "$package_root/DEBIAN" "$package_root/opt/chmax-editor" \
+            "$package_root/usr/bin" "$package_root/usr/share/applications" \
+            "$package_root/usr/share/icons/hicolor/scalable/apps" "$package_root/usr/share/metainfo"
+          cp -a "$appdir/." "$package_root/opt/chmax-editor/"
+          cat > "$package_root/usr/bin/chmax-editor" <<'EOF'
+          #!/bin/sh
+          exec /opt/chmax-editor/AppRun "$@"
+          EOF
+          chmod 0755 "$package_root/usr/bin/chmax-editor"
+          install -m 0644 chmax-editor.desktop "$package_root/usr/share/applications/chmax-editor.desktop"
+          install -m 0644 cpp/assets/chmax.svg "$package_root/usr/share/icons/hicolor/scalable/apps/chmax.svg"
+          install -m 0644 com.github.ahmedmoselhi.CHMaxEditor.metainfo.xml "$package_root/usr/share/metainfo/com.github.ahmedmoselhi.CHMaxEditor.metainfo.xml"
+          cat > "$package_root/DEBIAN/control" <<EOF
           Package: chmax-editor
           Version: ${{ env.APP_VERSION }}
           Section: utils
           Priority: optional
           Architecture: amd64
           Maintainer: Ahmed Moselhi
-          Description: CHMax channel list editor
+          Description: CHMax channel list editor with bundled Qt 6 runtime
           EOF
-          cp -a /tmp/chmax-install/usr/. /tmp/chmax-deb/usr/
-          dpkg-deb --root-owner-group -b /tmp/chmax-deb /tmp/chmax-editor_${{ env.APP_VERSION }}_amd64.deb
+          dpkg-deb --root-owner-group -b "$package_root" "/tmp/chmax-editor_${{ env.APP_VERSION }}_amd64.deb"
 
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -228,14 +262,54 @@ jobs:
           cmake --install build --prefix "$RUNNER_TEMP/chmax-smoke"
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER_TEMP/chmax-smoke/bin/chmax-editor" --smoke-test
 
-      - name: Package RPM
+      - name: Package RPM with bundled Qt runtime
+        shell: bash
+        env:
+          QT_ROOT: ${{ steps.install-qt.outputs.qt-root-dir }}
         run: |
+          set -euo pipefail
           sudo apt-get install -y rpm
           sudo gem install fpm
-          cmake --install build --prefix /tmp/chmax-install/usr
-          # Package with the prefix applied so the payload installs under /usr
-          # (bin/, share/) instead of carrying the staging path.
-          fpm -s dir -t rpm -n chmax-editor -v ${{ env.APP_VERSION }} -C /tmp/chmax-install -p /tmp/chmax-editor-${{ env.APP_VERSION }}-1.x86_64.rpm usr
+          install_root="$RUNNER_TEMP/chmax-install"
+          appdir="$RUNNER_TEMP/chmax-appdir"
+          package_root="$RUNNER_TEMP/chmax-rpm"
+          linuxdeploy="$RUNNER_TEMP/linuxdeploy"
+          qt_plugin="$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
+          cmake --install build --prefix "$install_root/usr"
+          rm -rf "$appdir" "$package_root"
+          mkdir -p "$appdir"
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O "$linuxdeploy"
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O "$qt_plugin"
+          chmod +x "$linuxdeploy" "$qt_plugin"
+          QMAKE="$QT_ROOT/bin/qmake" \
+          QML_SOURCES_PATHS="$GITHUB_WORKSPACE/cpp/qml" \
+          LD_LIBRARY_PATH="$QT_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$linuxdeploy" --appdir "$appdir" \
+              --executable "$install_root/usr/bin/chmax-editor" \
+              --desktop-file "$install_root/usr/share/applications/chmax-editor.desktop" \
+              --icon-file "$install_root/usr/share/chmax-editor/assets/chmax.svg" \
+              --plugin qt
+          cp version.txt "$appdir/version.txt"
+
+          mkdir -p "$package_root/opt/chmax-editor" "$package_root/usr/bin" \
+            "$package_root/usr/share/applications" \
+            "$package_root/usr/share/icons/hicolor/scalable/apps" "$package_root/usr/share/metainfo"
+          cp -a "$appdir/." "$package_root/opt/chmax-editor/"
+          cat > "$package_root/usr/bin/chmax-editor" <<'EOF'
+          #!/bin/sh
+          exec /opt/chmax-editor/AppRun "$@"
+          EOF
+          chmod 0755 "$package_root/usr/bin/chmax-editor"
+          install -m 0644 chmax-editor.desktop "$package_root/usr/share/applications/chmax-editor.desktop"
+          install -m 0644 cpp/assets/chmax.svg "$package_root/usr/share/icons/hicolor/scalable/apps/chmax.svg"
+          install -m 0644 com.github.ahmedmoselhi.CHMaxEditor.metainfo.xml "$package_root/usr/share/metainfo/com.github.ahmedmoselhi.CHMaxEditor.metainfo.xml"
+          # Keep Qt and its plugins private under /opt/chmax-editor; only core OS libraries remain external.
+          fpm -s dir -t rpm -n chmax-editor -v ${{ env.APP_VERSION }} \
+            -C "$package_root" \
+            -p "/tmp/chmax-editor-${{ env.APP_VERSION }}-1.x86_64.rpm" \
+            opt/chmax-editor usr/bin/chmax-editor usr/share/applications/chmax-editor.desktop \
+            usr/share/icons/hicolor/scalable/apps/chmax.svg \
+            usr/share/metainfo/com.github.ahmedmoselhi.CHMaxEditor.metainfo.xml
 
       - uses: actions/upload-artifact@v7.0.2
         with:
