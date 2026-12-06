@@ -24,13 +24,13 @@ int typeRank(const JObjectPtr& object) {
     return 9;
 }
 
-QSet<qlonglong> referencedIndexes(const JObjectPtr& object, const QString& key) {
-    QSet<qlonglong> result;
-    if (!object) return result;
-    const JValue* value = object->get(key);
-    if (!value || !value->isArray()) return result;
-    for (const JValue& item : value->items()) result.insert(item.toInt(-1));
-    return result;
+QString channelServiceId(const JObjectPtr& channel) {
+    if (!channel) return {};
+    const qlonglong tpIndex = channel->integer("TPIndex", -1);
+    const JValue* sidValue = channel->get("SID");
+    const qlonglong sid = sidValue ? sidValue->toInt(-1) : -1;
+    if (tpIndex < 0 || sid < 0) return {};
+    return QStringLiteral("%1-%2").arg(tpIndex).arg(sid);
 }
 
 qlonglong parseAngle(const JValue* value) {
@@ -213,10 +213,13 @@ QStringList ChlDocument::validate() const {
     QStringList issues;
     QHash<QString, int> seen;
     QHash<QString, QSet<qlonglong>> channelIndexes;
+    QHash<QString, QSet<QString>> channelServiceIds;
     for (const JObjectPtr& channel : channels) {
         const QString kind = channel->string("TVType", TV);
         const qlonglong index = channel->integer("Index", -1);
         channelIndexes[kind].insert(index);
+        const QString serviceId = channelServiceId(channel);
+        if (!serviceId.isEmpty()) channelServiceIds[kind].insert(serviceId);
         const QString key = kind + "|" + QString::number(index);
         seen[key] += 1;
         if (!tpByIndex.contains(channel->integer("TPIndex", -1))) {
@@ -264,18 +267,46 @@ QStringList ChlDocument::validate() const {
     for (const JObjectPtr& fav : favs) {
         const QString favName = fav->string("Name", QStringLiteral("Favourite"));
         const qlonglong favIndex = fav->integer("Index", -1);
-        for (const qlonglong ref : referencedIndexes(fav, "TVChs")) {
-            if (!channelIndexes[TV].contains(ref)) {
-                issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): missing TV channel #%3")
-                                  .arg(favName).arg(favIndex).arg(ref));
+        const auto validateFavoriteRefs = [&](const QString& key, const QString& kind) {
+            const JValue* refs = fav->get(key);
+            if (!refs || !refs->isArray()) return;
+            QSet<QString> checkedRefs;
+            for (const JValue& item : refs->items()) {
+                const QString raw = item.toString().trimmed();
+                if (checkedRefs.contains(raw)) continue;
+                checkedRefs.insert(raw);
+                const QStringList parts = raw.split('-', Qt::KeepEmptyParts);
+                if (parts.size() == 2) {
+                    bool tpOk = false;
+                    bool sidOk = false;
+                    const qlonglong tpIndex = parts[0].toLongLong(&tpOk);
+                    const qlonglong sid = parts[1].toLongLong(&sidOk);
+                    if (tpOk && sidOk && tpIndex >= 0 && sid >= 0) {
+                        const QString serviceId = QStringLiteral("%1-%2").arg(tpIndex).arg(sid);
+                        if (!channelServiceIds[kind].contains(serviceId)) {
+                            issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): missing %3 channel TP #%4 / SID %5")
+                                              .arg(favName).arg(favIndex).arg(kind)
+                                              .arg(tpIndex).arg(sid));
+                        }
+                        continue;
+                    }
+                }
+
+                bool indexOk = false;
+                const qlonglong ref = raw.toLongLong(&indexOk);
+                if (indexOk && ref >= 0) {
+                    if (!channelIndexes[kind].contains(ref)) {
+                        issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): missing %3 channel #%4")
+                                          .arg(favName).arg(favIndex).arg(kind).arg(ref));
+                    }
+                } else {
+                    issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): invalid %3 channel reference \"%4\"")
+                                      .arg(favName).arg(favIndex).arg(kind).arg(raw));
+                }
             }
-        }
-        for (const qlonglong ref : referencedIndexes(fav, "RadioChs")) {
-            if (!channelIndexes[RADIO].contains(ref)) {
-                issues.append(QStringLiteral("[error] Favourite \"%1\" (#%2): missing Radio channel #%3")
-                                  .arg(favName).arg(favIndex).arg(ref));
-            }
-        }
+        };
+        validateFavoriteRefs("TVChs", TV);
+        validateFavoriteRefs("RadioChs", RADIO);
     }
     // The index header must stay in sync with the real object counts.
     if (indexObject) {

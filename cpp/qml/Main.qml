@@ -1347,18 +1347,27 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: s(6)
-                                Label {
-                                    text: root.stat("channels")
-                                    color: root.cText
-                                    font.pixelSize: s(26)
-                                    font.bold: true
-                                }
-                                Label {
-                                    text: "channels"
-                                    color: root.cMuted
-                                    font.pixelSize: s(10)
-                                    Layout.alignment: Qt.AlignBottom
-                                    Layout.bottomMargin: s(4)
+                                Item {
+                                    Layout.preferredWidth: channelCount.implicitWidth + s(6) + channelUnit.implicitWidth
+                                    Layout.preferredHeight: channelCount.implicitHeight
+                                    Label {
+                                        id: channelCount
+                                        anchors.left: parent.left
+                                        anchors.bottom: parent.bottom
+                                        text: root.stat("channels")
+                                        color: root.cText
+                                        font.pixelSize: s(26)
+                                        font.bold: true
+                                    }
+                                    Label {
+                                        id: channelUnit
+                                        anchors.left: channelCount.right
+                                        anchors.leftMargin: s(6)
+                                        anchors.baseline: channelCount.baseline
+                                        text: "channels"
+                                        color: root.cMuted
+                                        font.pixelSize: s(10)
+                                    }
                                 }
                                 Item { Layout.fillWidth: true }
                                 Pill { text: root.visibleCount + " shown"; tint: root.cAccent2 }
