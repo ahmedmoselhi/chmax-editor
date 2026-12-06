@@ -1335,7 +1335,9 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Label {
-                                    text: "TOTAL CHANNELS"
+                                    text: controller.mode === 0 ? "TOTAL CHANNELS"
+                                         : controller.mode === 1 ? "TOTAL TRANSPONDERS"
+                                                                 : "TOTAL FAVOURITES"
                                     color: root.cDim
                                     font.pixelSize: s(8)
                                     font.bold: true
@@ -1354,7 +1356,9 @@ ApplicationWindow {
                                         id: channelCount
                                         anchors.left: parent.left
                                         anchors.bottom: parent.bottom
-                                        text: root.stat("channels")
+                                        text: root.stat(controller.mode === 0 ? "channels"
+                                                        : controller.mode === 1 ? "transponders"
+                                                                                : "favourites")
                                         color: root.cText
                                         font.pixelSize: s(26)
                                         font.bold: true
@@ -1364,13 +1368,18 @@ ApplicationWindow {
                                         anchors.left: channelCount.right
                                         anchors.leftMargin: s(6)
                                         anchors.baseline: channelCount.baseline
-                                        text: "channels"
+                                        text: controller.mode === 0 ? "channels"
+                                             : controller.mode === 1 ? "transponders"
+                                                                     : "favourites"
                                         color: root.cMuted
                                         font.pixelSize: s(10)
                                     }
                                 }
                                 Item { Layout.fillWidth: true }
-                                Pill { text: root.visibleCount + " shown"; tint: root.cAccent2 }
+                                Pill {
+                                    text: root.visibleCount + (controller.mode === 2 ? " channels shown" : " shown")
+                                    tint: root.cAccent2
+                                }
                             }
                             Rectangle {
                                 Layout.fillWidth: true

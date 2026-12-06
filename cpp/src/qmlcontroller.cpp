@@ -132,7 +132,10 @@ int QmlController::totalCount() const {
     auto* c = current();
     if (!c || !c->doc) return 0;
     if (c->mode == EditorMode::Transponders) return c->doc->tps.size();
-    if (c->mode == EditorMode::Favourites) return c->doc->favs.size();
+    if (c->mode == EditorMode::Favourites) {
+        return c->controller ? c->controller->objectsForCategory().size()
+                             : c->doc->channels.size();
+    }
     return c->doc->channels.size();
 }
 int QmlController::visibleCount() const { auto* c = current(); return c && c->model ? c->model->visibleCount() : 0; }

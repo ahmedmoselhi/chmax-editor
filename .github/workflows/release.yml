@@ -300,27 +300,37 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout version file
+        uses: actions/checkout@v7.0.1
+
       - name: Download artifacts
         uses: actions/download-artifact@v8.0.2
         with:
           path: dist
           merge-multiple: true
-      - name: Compute next version
+      - name: Compute next incremental tag
         id: next
         uses: actions/github-script@v9.0.0
         with:
           script: |
+            const fs = require('fs');
             const { owner, repo } = context.repo;
+            const version = fs.readFileSync('version.txt', 'utf8').trim();
+            if (!/^\d+\.\d+\.\d+$/.test(version)) {
+              core.setFailed(`Invalid version.txt value: "${version}" (expected MAJOR.MINOR.PATCH)`);
+              return;
+            }
+
             const tags = await github.paginate(github.rest.repos.listTags, { owner, repo, per_page: 100 });
-            const sem = tags
-              .map(t => t.name)
-              .filter(n => /^v?\d+\.\d+\.\d+$/.test(n))
-              .map(n => n.replace(/^v/, '').split('.').map(Number))
-              .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-            let [major, minor, patch] = sem.length ? sem[sem.length - 1] : [0, 0, 0];
-            const next = `v${major}.${minor}.${patch + 1}`;
+            const tagPattern = new RegExp(`^${version.replace(/\./g, '\\.')}-(\\d+)$`);
+            const suffixes = tags
+              .map(tag => tagPattern.exec(tag.name))
+              .filter(match => match !== null)
+              .map(match => Number(match[1]))
+              .filter(Number.isSafeInteger);
+            const next = `${version}-${Math.max(0, ...suffixes) + 1}`;
             core.setOutput('tag', next);
-            console.log(`existing=${sem.map(v => v.join('.')).join(',')} next=${next}`);
+            console.log(`version=${version} existing_suffixes=${suffixes.join(',')} next=${next}`);
 
       - name: Publish release
         uses: softprops/action-gh-release@v3.0.5
