@@ -439,6 +439,10 @@ QVariantList QmlController::categories() {
     auto* c = current();
     if (!c || !c->doc) return out;
 
+    const QHash<QString, int> counts = c->controller
+        ? c->controller->categoryCounts()
+        : QHash<QString, int>();
+
     QVariantMap m;
     if (c->mode == EditorMode::Transponders) {
         m["key"] = QStringLiteral("tps");
@@ -448,7 +452,7 @@ QVariantList QmlController::categories() {
     } else if (c->mode == EditorMode::Favourites) {
         m["key"] = QStringLiteral("favall");
         m["label"] = QStringLiteral("All favourite channels");
-        m["count"] = QVariant::fromValue(c->doc->favs.size());
+        m["count"] = QVariant::fromValue(counts.value("favall"));
         out.append(m);
     } else {
         m["key"] = QStringLiteral("all");
@@ -480,7 +484,7 @@ QVariantList QmlController::categories() {
         m.clear();
         m["key"] = QStringLiteral("favall");
         m["label"] = QStringLiteral("Favourite channels");
-        m["count"] = QVariant::fromValue(0);
+        m["count"] = QVariant::fromValue(counts.value("favall"));
         out.append(m);
         // Satellites - count channels per satellite using correct field name "Index"
         QHash<int, int> chPerSat;
@@ -523,7 +527,7 @@ QVariantList QmlController::categories() {
         m.clear();
         m["key"] = QStringLiteral("favall");
         m["label"] = QStringLiteral("All favourites");
-        m["count"] = QVariant::fromValue(c->doc->favs.size());
+        m["count"] = QVariant::fromValue(counts.value("favall"));
         out.append(m);
         // Individual favourites
         for (const auto& fav : c->doc->favs) {
@@ -531,7 +535,7 @@ QVariantList QmlController::categories() {
             m.clear();
             m["key"] = QStringLiteral("fav:%1").arg(idx);
             m["label"] = fav->string("Name");
-            m["count"] = QVariant::fromValue(1);
+            m["count"] = QVariant::fromValue(counts.value(QStringLiteral("fav:%1").arg(idx)));
             out.append(m);
         }
     }

@@ -15,13 +15,72 @@ int arraySize(const JObjectPtr& object, const QString& key) {
     return value && value->isArray() ? value->items().size() : 0;
 }
 
-QSet<qlonglong> indexSet(const JObjectPtr& object, const QString& key) {
-    QSet<qlonglong> set;
+QString favoriteChannelId(qlonglong tpIndex, qlonglong sid) {
+    return QStringLiteral("%1-%2").arg(tpIndex).arg(sid);
+}
+
+QString favoriteChannelId(const JObjectPtr& channel) {
+    if (!channel) return {};
+    const qlonglong tpIndex = channel->integer("TPIndex", -1);
+    const JValue* sid = channel->get("SID");
+    const qlonglong sidValue = sid ? sid->toInt(-1) : -1;
+    if (tpIndex < 0 || sidValue < 0) return {};
+    return favoriteChannelId(tpIndex, sidValue);
+}
+
+QSet<QString> favoriteIdSet(const JObjectPtr& object, const QString& key) {
+    QSet<QString> set;
     if (!object) return set;
     const JValue* value = object->get(key);
     if (!value || !value->isArray()) return set;
-    for (const JValue& item : value->items()) set.insert(item.toInt(-1));
+    for (const JValue& item : value->items()) {
+        const QString raw = item.toString().trimmed();
+        const QStringList parts = raw.split('-', Qt::KeepEmptyParts);
+        if (parts.size() == 2) {
+            bool tpOk = false;
+            bool sidOk = false;
+            const qlonglong tpIndex = parts[0].toLongLong(&tpOk);
+            const qlonglong sid = parts[1].toLongLong(&sidOk);
+            if (tpOk && sidOk && tpIndex >= 0 && sid >= 0) {
+                set.insert(favoriteChannelId(tpIndex, sid));
+                continue;
+            }
+        }
+
+        // Older lists may store the channel's per-type index directly.
+        bool indexOk = false;
+        const qlonglong index = raw.toLongLong(&indexOk);
+        if (indexOk && index >= 0) set.insert(QStringLiteral("index:%1").arg(index));
+    }
     return set;
+}
+
+bool isFavoriteChannel(const JObjectPtr& channel, const QSet<QString>& ids) {
+    if (!channel) return false;
+    const QString id = favoriteChannelId(channel);
+    if (!id.isEmpty() && ids.contains(id)) return true;
+    const qlonglong index = channel->integer("Index", -1);
+    return index >= 0 && ids.contains(QStringLiteral("index:%1").arg(index));
+}
+
+int favoriteChannelCount(const QVector<JObjectPtr>& channels,
+                         const QVector<JObjectPtr>& favorites) {
+    QSet<QString> tvIds, radioIds;
+    for (const JObjectPtr& favorite : favorites) {
+        tvIds.unite(favoriteIdSet(favorite, "TVChs"));
+        radioIds.unite(favoriteIdSet(favorite, "RadioChs"));
+    }
+
+    int count = 0;
+    for (const JObjectPtr& channel : channels) {
+        if (!channel) continue;
+        if (channel->string("TVType") == TV) {
+            if (isFavoriteChannel(channel, tvIds)) ++count;
+        } else if (isFavoriteChannel(channel, radioIds)) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 QString normalizedCategoryIndex(const QString& category, const QString& prefix) {
@@ -591,18 +650,18 @@ QVector<JObjectPtr> DocumentController::objectsForCategory() const {
         return rows;
     }
     if (cat == "favall" || cat.startsWith("fav:")) {
-        QSet<qlonglong> tvIds, radioIds;
+        QSet<QString> tvIds, radioIds;
         if (cat == "favall") {
             for (const JObjectPtr& fav : m_doc->favs) {
-                tvIds.unite(indexSet(fav, "TVChs"));
-                radioIds.unite(indexSet(fav, "RadioChs"));
+                tvIds.unite(favoriteIdSet(fav, "TVChs"));
+                radioIds.unite(favoriteIdSet(fav, "RadioChs"));
             }
         } else {
             const qlonglong favIndex = cat.mid(4).toLongLong();
             for (const JObjectPtr& fav : m_doc->favs) {
                 if (fav->integer("Index", -1) == favIndex) {
-                    tvIds = indexSet(fav, "TVChs");
-                    radioIds = indexSet(fav, "RadioChs");
+                    tvIds = favoriteIdSet(fav, "TVChs");
+                    radioIds = favoriteIdSet(fav, "RadioChs");
                     break;
                 }
             }
@@ -610,8 +669,8 @@ QVector<JObjectPtr> DocumentController::objectsForCategory() const {
         QVector<JObjectPtr> rows;
         for (const JObjectPtr& channel : m_doc->channels) {
             if (channel->string("TVType") == TV) {
-                if (tvIds.contains(channel->integer("Index", -1))) rows.append(channel);
-            } else if (radioIds.contains(channel->integer("Index", -1))) {
+                if (isFavoriteChannel(channel, tvIds)) rows.append(channel);
+            } else if (isFavoriteChannel(channel, radioIds)) {
                 rows.append(channel);
             }
         }
@@ -634,22 +693,11 @@ QHash<QString, int> DocumentController::categoryCounts() const {
         return counts;
     }
     if (m_editorMode == EditorMode::Favourites) {
-        QSet<qlonglong> tvIds, radioIds;
         for (const JObjectPtr& fav : m_doc->favs) {
-            tvIds.unite(indexSet(fav, "TVChs"));
-            radioIds.unite(indexSet(fav, "RadioChs"));
             counts[QStringLiteral("fav:%1").arg(fav->integer("Index", -1))] =
-                arraySize(fav, "TVChs") + arraySize(fav, "RadioChs");
+                favoriteChannelCount(m_doc->channels, QVector<JObjectPtr>{fav});
         }
-        int all = 0;
-        for (const JObjectPtr& channel : m_doc->channels) {
-            if (channel->string("TVType") == TV) {
-                if (tvIds.contains(channel->integer("Index", -1))) ++all;
-            } else if (radioIds.contains(channel->integer("Index", -1))) {
-                ++all;
-            }
-        }
-        counts["favall"] = all;
+        counts["favall"] = favoriteChannelCount(m_doc->channels, m_doc->favs);
         return counts;
     }
     counts["all"] = m_doc->channels.size();
@@ -665,6 +713,7 @@ QHash<QString, int> DocumentController::categoryCounts() const {
     }
     counts["tv"] = tv;
     counts["radio"] = radio;
+    counts["favall"] = favoriteChannelCount(m_doc->channels, m_doc->favs);
     for (const JObjectPtr& sat : m_doc->sats) {
         const qlonglong satIndex = sat->integer("Index", -1);
         counts[QStringLiteral("chsat:%1").arg(satIndex)] = channelsBySat.value(satIndex);
