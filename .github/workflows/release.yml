@@ -187,12 +187,15 @@ jobs:
           qt_plugin="$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
           cmake --install build --prefix "$install_root/usr"
           rm -rf "$appdir" "$package_root"
-          mkdir -p "$appdir"
+          mkdir -p "$appdir/usr/share"
+          cp -a "$install_root/usr/share/chmax-editor" "$appdir/usr/share/"
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O "$linuxdeploy"
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O "$qt_plugin"
           chmod +x "$linuxdeploy" "$qt_plugin"
           QMAKE="$QT_ROOT/bin/qmake" \
           QML_SOURCES_PATHS="$GITHUB_WORKSPACE/cpp/qml" \
+          EXTRA_QT_MODULES="waylandcompositor" \
+          EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so" \
           LD_LIBRARY_PATH="$QT_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             "$linuxdeploy" --appdir "$appdir" \
               --executable "$install_root/usr/bin/chmax-editor" \
@@ -200,6 +203,14 @@ jobs:
               --icon-file "$install_root/usr/share/chmax-editor/assets/chmax.svg" \
               --plugin qt
           cp version.txt "$appdir/version.txt"
+          cat > "$appdir/usr/bin/qt.conf" <<'EOF'
+          [Paths]
+          Prefix = ..
+          Plugins = plugins
+          Libraries = lib
+          QmlImports = qml
+          Qml2Imports = qml
+          EOF
 
           mkdir -p "$package_root/DEBIAN" "$package_root/opt/chmax-editor" \
             "$package_root/usr/bin" "$package_root/usr/share/applications" \
@@ -207,7 +218,13 @@ jobs:
           cp -a "$appdir/." "$package_root/opt/chmax-editor/"
           cat > "$package_root/usr/bin/chmax-editor" <<'EOF'
           #!/bin/sh
-          exec /opt/chmax-editor/AppRun "$@"
+          APP_ROOT=/opt/chmax-editor
+          export LD_LIBRARY_PATH="$APP_ROOT/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export QT_PLUGIN_PATH="$APP_ROOT/usr/plugins"
+          export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_ROOT/usr/plugins/platforms"
+          export QML_IMPORT_PATH="$APP_ROOT/usr/qml"
+          export QML2_IMPORT_PATH="$APP_ROOT/usr/qml"
+          exec "$APP_ROOT/usr/bin/chmax-editor" "$@"
           EOF
           chmod 0755 "$package_root/usr/bin/chmax-editor"
           install -m 0644 chmax-editor.desktop "$package_root/usr/share/applications/chmax-editor.desktop"
@@ -277,12 +294,15 @@ jobs:
           qt_plugin="$RUNNER_TEMP/linuxdeploy-plugin-qt-x86_64.AppImage"
           cmake --install build --prefix "$install_root/usr"
           rm -rf "$appdir" "$package_root"
-          mkdir -p "$appdir"
+          mkdir -p "$appdir/usr/share"
+          cp -a "$install_root/usr/share/chmax-editor" "$appdir/usr/share/"
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -O "$linuxdeploy"
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -O "$qt_plugin"
           chmod +x "$linuxdeploy" "$qt_plugin"
           QMAKE="$QT_ROOT/bin/qmake" \
           QML_SOURCES_PATHS="$GITHUB_WORKSPACE/cpp/qml" \
+          EXTRA_QT_MODULES="waylandcompositor" \
+          EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so" \
           LD_LIBRARY_PATH="$QT_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
             "$linuxdeploy" --appdir "$appdir" \
               --executable "$install_root/usr/bin/chmax-editor" \
@@ -290,6 +310,14 @@ jobs:
               --icon-file "$install_root/usr/share/chmax-editor/assets/chmax.svg" \
               --plugin qt
           cp version.txt "$appdir/version.txt"
+          cat > "$appdir/usr/bin/qt.conf" <<'EOF'
+          [Paths]
+          Prefix = ..
+          Plugins = plugins
+          Libraries = lib
+          QmlImports = qml
+          Qml2Imports = qml
+          EOF
 
           mkdir -p "$package_root/opt/chmax-editor" "$package_root/usr/bin" \
             "$package_root/usr/share/applications" \
@@ -297,7 +325,13 @@ jobs:
           cp -a "$appdir/." "$package_root/opt/chmax-editor/"
           cat > "$package_root/usr/bin/chmax-editor" <<'EOF'
           #!/bin/sh
-          exec /opt/chmax-editor/AppRun "$@"
+          APP_ROOT=/opt/chmax-editor
+          export LD_LIBRARY_PATH="$APP_ROOT/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export QT_PLUGIN_PATH="$APP_ROOT/usr/plugins"
+          export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_ROOT/usr/plugins/platforms"
+          export QML_IMPORT_PATH="$APP_ROOT/usr/qml"
+          export QML2_IMPORT_PATH="$APP_ROOT/usr/qml"
+          exec "$APP_ROOT/usr/bin/chmax-editor" "$@"
           EOF
           chmod 0755 "$package_root/usr/bin/chmax-editor"
           install -m 0644 chmax-editor.desktop "$package_root/usr/share/applications/chmax-editor.desktop"
