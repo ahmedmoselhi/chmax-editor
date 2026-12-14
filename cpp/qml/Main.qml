@@ -166,6 +166,24 @@ ApplicationWindow {
         return (n >= 10 ? Math.round(n) : n.toFixed(1)) + " " + units[i]
     }
 
+    function runPiconConversion() {
+        var result = controller.convertEnigma2Picons()
+        root.dataRev++
+        if (String(result.error || "").length > 0) {
+            piconConversionDialog.text = result.error
+        } else {
+            piconConversionDialog.text =
+                    "Enigma2 picon files found: " + result.candidateFiles + "\n" +
+                    "CHMax-named copies created: " + result.created + "\n" +
+                    "Ambiguous matches skipped: " + result.ambiguous + "\n" +
+                    "No channel match: " + result.unmatched + "\n" +
+                    "Target name already exists: " + result.alreadyExists + "\n" +
+                    "Copy failures: " + result.failed + "\n\n" +
+                    "Original picon files were kept."
+        }
+        piconConversionDialog.open()
+    }
+
     // ── Column sizing ─────────────────────────────────────────────────
     // Shared by the header and every row so resizing keeps them aligned.
     // Explicit widths are stored per editor mode, so Channels, Transponders
@@ -2474,6 +2492,20 @@ ApplicationWindow {
     }
 
     AppDialog {
+        id: piconConversionDialog
+        property string text: ""
+        title: "Picon filename conversion"
+        standardButtons: Dialog.Ok
+        width: Math.min(root.width * 0.58, 620)
+        contentItem: Label {
+            text: piconConversionDialog.text
+            color: root.cText
+            font.pixelSize: s(11)
+            wrapMode: Text.Wrap
+        }
+    }
+
+    AppDialog {
         id: editDialog
         standardButtons: Dialog.Ok | Dialog.Cancel
         width: Math.min(root.width * 0.74, 980)
@@ -2822,6 +2854,12 @@ ApplicationWindow {
             visible: controller.piconFolder.length > 0
             onTriggered: controller.clearPiconFolder()
         }
+        AppMenuItem {
+            text: "Create CHMax-named picon copies…"
+            iconName: "file"
+            enabled: controller.piconFolder.length > 0 && controller.filePath.length > 0
+            onTriggered: root.runPiconConversion()
+        }
         AppMenuSeparator { }
         AppMenuItem { text: "Renumber"; iconName: "renumber"; onTriggered: controller.renumber() }
         AppMenuItem { text: "Reload from disk"; iconName: "reload"; onTriggered: controller.reload() }
@@ -2876,6 +2914,12 @@ ApplicationWindow {
                 iconName: "close"
                 visible: controller.piconFolder.length > 0
                 onTriggered: controller.clearPiconFolder()
+            }
+            AppMenuItem {
+                text: "Create CHMax-named picon copies…"
+                iconName: "file"
+                enabled: controller.piconFolder.length > 0 && controller.filePath.length > 0
+                onTriggered: root.runPiconConversion()
             }
         }
         AppMenu {

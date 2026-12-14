@@ -131,6 +131,7 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE QUrl piconUrl(int row) const;
     Q_INVOKABLE void choosePiconFolder();
     Q_INVOKABLE void clearPiconFolder();
+    Q_INVOKABLE QVariantMap convertEnigma2Picons();
     Q_INVOKABLE QString validate();
     Q_INVOKABLE void reload();
     Q_INVOKABLE QVariantMap t2miSummaryMap();

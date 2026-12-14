@@ -1,5 +1,6 @@
 #include "qmlcontroller.h"
 
+#include <QFile>
 #include <QFileInfo>
 #include <QTextStream>
 #include <QDir>
@@ -31,6 +32,45 @@ const QSet<QString>& piconImageExtensions() {
     return extensions;
 }
 
+bool isPiconImageFile(const QFileInfo& info) {
+    const QString suffix = info.suffix().toCaseFolded();
+    if (!suffix.isEmpty()) return piconImageExtensions().contains(suffix);
+    return !QImageReader(info.filePath()).format().isEmpty();
+}
+
+struct Enigma2PiconReference {
+    qlonglong serviceType = -1;
+    qlonglong sid = -1;
+    qlonglong tsid = -1;
+    qlonglong onid = -1;
+    qlonglong namespaceId = -1;
+    qlonglong orbitalPosition = -1;
+};
+
+bool parseEnigma2PiconName(const QString& filename, Enigma2PiconReference* reference) {
+    static const QRegularExpression pattern(
+        QStringLiteral("^1_0_([0-9a-f]+)_([0-9a-f]+)_([0-9a-f]+)_([0-9a-f]+)_([0-9a-f]+)_0_0_0$"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (!reference) return false;
+    const QRegularExpressionMatch match = pattern.match(filename);
+    if (!match.hasMatch()) return false;
+
+    bool ok = false;
+    reference->serviceType = match.captured(1).toLongLong(&ok, 16);
+    if (!ok) return false;
+    reference->sid = match.captured(2).toLongLong(&ok, 16);
+    if (!ok) return false;
+    reference->tsid = match.captured(3).toLongLong(&ok, 16);
+    if (!ok) return false;
+    reference->onid = match.captured(4).toLongLong(&ok, 16);
+    if (!ok) return false;
+    reference->namespaceId = match.captured(5).toLongLong(&ok, 16);
+    if (!ok) return false;
+
+    reference->orbitalPosition = reference->namespaceId >> 16;
+    return reference->orbitalPosition >= 0 && reference->orbitalPosition <= 3600;
+}
+
 QString hexIdentifier(qlonglong value) {
     return value < 0 ? QString() : QString::number(value, 16).toLower();
 }
@@ -57,6 +97,17 @@ qlonglong receiverField(const JObjectPtr& channel, const JObjectPtr& tp,
     return fromChannel >= 0 ? fromChannel : receiverField(tp, keys);
 }
 
+bool optionalIdentifierMatches(const JObjectPtr& channel, const JObjectPtr& tp,
+                               const QStringList& keys, qlonglong expected) {
+    const qlonglong actual = receiverField(channel, tp, keys);
+    return actual < 0 || actual == expected;
+}
+
+QString piconMappingKey(qlonglong orbitalPosition, qlonglong sid, bool radio) {
+    return QStringLiteral("%1:%2:%3")
+        .arg(orbitalPosition).arg(sid).arg(radio ? QStringLiteral("r") : QStringLiteral("t"));
+}
+
 QString receiverPiconStem(const JObjectPtr& channel, const ChlDocument* document) {
     if (!channel || !document) return {};
     const JObjectPtr tp = document->tpForChannel(channel);
@@ -66,9 +117,8 @@ QString receiverPiconStem(const JObjectPtr& channel, const ChlDocument* document
 
     const qlonglong sid = receiverField(channel, {QStringLiteral("SID")});
     const qlonglong frequency = receiverField(tp, {QStringLiteral("Freq")});
-    qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
+    const qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
     if (sid < 0 || frequency < 0 || orbitalPosition < 0 || orbitalPosition > 3600) return {};
-    if (orbitalPosition > 1800) orbitalPosition = 3600 - orbitalPosition;
 
     const QString polarization = tp->string(QStringLiteral("Pol")).trimmed().toUpper();
     QString polarizationCode;
@@ -100,9 +150,8 @@ QString enigma2PiconStem(const JObjectPtr& channel, const ChlDocument* document)
     qlonglong namespaceId = receiverField(channel, tp,
         {QStringLiteral("Namespace"), QStringLiteral("namespace")});
     if (namespaceId < 0) {
-        qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
+        const qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
         if (orbitalPosition < 0 || orbitalPosition > 3600) return {};
-        if (orbitalPosition > 1800) orbitalPosition = 3600 - orbitalPosition;
         namespaceId = orbitalPosition << 16;
     }
 
@@ -245,9 +294,8 @@ void QmlController::rebuildPiconIndex() {
                        QDirIterator::Subdirectories);
     while (files.hasNext()) {
         const QFileInfo info(files.next());
-        const QString suffix = info.suffix().toCaseFolded();
-        if (!suffix.isEmpty() && !piconImageExtensions().contains(suffix)) continue;
-        if (suffix.isEmpty() && QImageReader(info.filePath()).format().isEmpty()) continue;
+        if (!isPiconImageFile(info)) continue;
+        const QString suffix = info.suffix();
         const QString key = (suffix.isEmpty() ? info.fileName() : info.completeBaseName()).toCaseFolded();
         if (!key.isEmpty() && !m_piconFiles.contains(key))
             m_piconFiles.insert(key, info.absoluteFilePath());
@@ -275,6 +323,119 @@ void QmlController::clearPiconFolder() {
     m_piconFiles.clear();
     saveSettings();
     emit piconFolderChanged();
+}
+
+QVariantMap QmlController::convertEnigma2Picons() {
+    QVariantMap result;
+    result[QStringLiteral("candidateFiles")] = 0;
+    result[QStringLiteral("created")] = 0;
+    result[QStringLiteral("ambiguous")] = 0;
+    result[QStringLiteral("unmatched")] = 0;
+    result[QStringLiteral("alreadyExists")] = 0;
+    result[QStringLiteral("failed")] = 0;
+    result[QStringLiteral("error")] = QString();
+    const DocState* state = current();
+    if (!state || !state->doc || state->doc->channels.isEmpty()) {
+        result[QStringLiteral("error")] = tr("Load a channel list before converting picons.");
+        return result;
+    }
+
+    const QDir root(m_piconFolder);
+    if (m_piconFolder.isEmpty() || !root.exists()) {
+        result[QStringLiteral("error")] = tr("Choose an available picons folder first.");
+        return result;
+    }
+
+    QVector<QFileInfo> imageFiles;
+    QHash<QString, QSet<QString>> existingStems;
+    QDirIterator files(root.absolutePath(), QDir::Files | QDir::NoDotAndDotDot,
+                       QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QFileInfo info(files.next());
+        if (!isPiconImageFile(info)) continue;
+        imageFiles.append(info);
+        const QString directoryKey = QDir::cleanPath(info.absolutePath()).toCaseFolded();
+        existingStems[directoryKey].insert(info.completeBaseName().toCaseFolded());
+    }
+
+    QHash<QString, QVector<JObjectPtr>> channelsBySatelliteSid;
+    for (const JObjectPtr& channel : state->doc->channels) {
+        const qlonglong sid = receiverField(channel, {QStringLiteral("SID")});
+        const JObjectPtr tp = state->doc->tpForChannel(channel);
+        const JObjectPtr sat = tp ? state->doc->satByIndex.value(tp->integer(QStringLiteral("SatIndex"), -1)) : JObjectPtr();
+        const qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
+        if (sid < 0 || orbitalPosition < 0 || orbitalPosition > 3600) continue;
+        const bool radio = channel->string(QStringLiteral("TVType")) == RADIO;
+        channelsBySatelliteSid[piconMappingKey(orbitalPosition, sid, radio)].append(channel);
+    }
+
+    int candidateFiles = 0;
+    int created = 0;
+    int ambiguous = 0;
+    int unmatched = 0;
+    int alreadyExists = 0;
+    int failed = 0;
+    for (const QFileInfo& info : imageFiles) {
+        Enigma2PiconReference reference;
+        if (!parseEnigma2PiconName(info.completeBaseName(), &reference)) continue;
+        ++candidateFiles;
+
+        const bool referenceIsRadio = reference.serviceType == 2 || reference.serviceType == 10;
+        const QVector<JObjectPtr> possibleMatches = channelsBySatelliteSid.value(
+            piconMappingKey(reference.orbitalPosition, reference.sid, referenceIsRadio));
+        QVector<JObjectPtr> matches;
+        for (const JObjectPtr& channel : possibleMatches) {
+            const JObjectPtr tp = state->doc->tpForChannel(channel);
+            if (!tp) continue;
+            const JObjectPtr sat = state->doc->satByIndex.value(tp->integer(QStringLiteral("SatIndex"), -1));
+            if (receiverField(sat, {QStringLiteral("Angle")}) != reference.orbitalPosition) continue;
+            if (!optionalIdentifierMatches(channel, tp,
+                    {QStringLiteral("TSID"), QStringLiteral("TID")}, reference.tsid)) continue;
+            if (!optionalIdentifierMatches(channel, tp,
+                    {QStringLiteral("ONID"), QStringLiteral("NID")}, reference.onid)) continue;
+            matches.append(channel);
+        }
+
+        if (matches.isEmpty()) {
+            ++unmatched;
+            continue;
+        }
+        if (matches.size() != 1) {
+            ++ambiguous;
+            continue;
+        }
+
+        const QString stem = receiverPiconStem(matches.first(), state->doc.get());
+        if (stem.isEmpty()) {
+            ++failed;
+            continue;
+        }
+        const QString directoryKey = QDir::cleanPath(info.absolutePath()).toCaseFolded();
+        const QString stemKey = stem.toCaseFolded();
+        if (existingStems[directoryKey].contains(stemKey)) {
+            ++alreadyExists;
+            continue;
+        }
+
+        const QString suffix = info.suffix();
+        const QString targetName = suffix.isEmpty() ? stem : stem + QLatin1Char('.') + suffix;
+        const QString targetPath = QDir(info.absolutePath()).filePath(targetName);
+        if (QFileInfo::exists(targetPath) || !QFile::copy(info.absoluteFilePath(), targetPath)) {
+            ++failed;
+            continue;
+        }
+        existingStems[directoryKey].insert(stemKey);
+        ++created;
+    }
+
+    result[QStringLiteral("candidateFiles")] = candidateFiles;
+    result[QStringLiteral("created")] = created;
+    result[QStringLiteral("ambiguous")] = ambiguous;
+    result[QStringLiteral("unmatched")] = unmatched;
+    result[QStringLiteral("alreadyExists")] = alreadyExists;
+    result[QStringLiteral("failed")] = failed;
+    if (created > 0) rebuildPiconIndex();
+    return result;
 }
 
 int QmlController::mode() const { auto* c = current(); return c ? static_cast<int>(c->mode) : 0; }
