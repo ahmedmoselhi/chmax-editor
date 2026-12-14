@@ -260,8 +260,8 @@ QStringList TableColumns::forMode(EditorMode mode) {
         return {QStringLiteral("#"), QStringLiteral("Name"), QStringLiteral("TV channels"),
                 QStringLiteral("Radio channels"), QStringLiteral("Index")};
     }
-    return {QStringLiteral("#"), QStringLiteral("Type"), QStringLiteral("Name"),
-            QStringLiteral("Satellite"), QStringLiteral("Frequency"), QStringLiteral("Pol"),
+    return {QStringLiteral("#"), QStringLiteral("Picon"), QStringLiteral("Type"),
+            QStringLiteral("Name"), QStringLiteral("Satellite"), QStringLiteral("Frequency"), QStringLiteral("Pol"),
             QStringLiteral("SR"), QStringLiteral("SID"), QStringLiteral("Provider"),
             QStringLiteral("Video"), QStringLiteral("CA"), QStringLiteral("Lock"),
             QStringLiteral("Skip"), QStringLiteral("Hide"), QStringLiteral("Index"),
@@ -273,13 +273,13 @@ QSet<int> TableColumns::centered(EditorMode mode) {
         return {0, 3, 5, 6, 7, 8, 11, 12};
     if (mode == EditorMode::Favourites)
         return {0, 2, 3, 4};
-    return {0, 1, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15};
+    return {0, 1, 2, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16};
 }
 
 QString TableColumns::inlineKey(EditorMode mode, int column) {
     if (mode == EditorMode::Channels) {
-        if (column == 2) return QStringLiteral("Name");
-        if (column == 8) return QStringLiteral("Provider");
+        if (column == 3) return QStringLiteral("Name");
+        if (column == 9) return QStringLiteral("Provider");
     } else if (mode == EditorMode::Transponders) {
         if (column == 4) return QStringLiteral("Freq");
         if (column == 6) return QStringLiteral("SR");
@@ -322,26 +322,27 @@ QString TableData::value(const JObjectPtr& object, int column, int rowIndex) con
     if (!object) return {};
     if (mode == EditorMode::Channels) {
         if (column == 0) return QString::number(rowIndex + 1);
-        if (column == 1) return object->string("TVType");
-        if (column == 2) return object->string("Name");
-        if (column >= 3 && column <= 6) {
+        if (column == 1) return {};
+        if (column == 2) return object->string("TVType");
+        if (column == 3) return object->string("Name");
+        if (column >= 4 && column <= 7) {
             const JObjectPtr tp = doc ? doc->tpForChannel(object) : JObjectPtr();
-            if (!tp) return column == 3 ? QStringLiteral("—") : QString();
-            if (column == 3) return doc->satName(tp);
-            if (column == 4) return tp->string("Freq", QStringLiteral("—"));
-            if (column == 5) return tp->string("Pol");
+            if (!tp) return column == 4 ? QStringLiteral("—") : QString();
+            if (column == 4) return doc->satName(tp);
+            if (column == 5) return tp->string("Freq", QStringLiteral("—"));
+            if (column == 6) return tp->string("Pol");
             return tp->string("SR", QStringLiteral("—"));
         }
-        if (column == 7) return object->string("SID");
-        if (column == 8) return object->string("Provider");
-        if (column == 9) return object->string("VideoType");
-        if (column == 10) return QString::number(object->integer("CA", 0));
-        if (column == 11) return QString::number(object->integer("Lock", 0));
-        if (column == 12) return QString::number(object->integer("Skip", 0));
-        if (column == 13) return QString::number(object->integer("Hide", 0));
-        if (column == 14) return QString::number(object->integer("Index", 0));
-        if (column == 15) return QString::number(object->integer("TPIndex", 0));
-        if (column == 16) return channelT2miSummary(object);
+        if (column == 8) return object->string("SID");
+        if (column == 9) return object->string("Provider");
+        if (column == 10) return object->string("VideoType");
+        if (column == 11) return QString::number(object->integer("CA", 0));
+        if (column == 12) return QString::number(object->integer("Lock", 0));
+        if (column == 13) return QString::number(object->integer("Skip", 0));
+        if (column == 14) return QString::number(object->integer("Hide", 0));
+        if (column == 15) return QString::number(object->integer("Index", 0));
+        if (column == 16) return QString::number(object->integer("TPIndex", 0));
+        if (column == 17) return channelT2miSummary(object);
         return {};
     }
     if (mode == EditorMode::Transponders) {
@@ -421,7 +422,7 @@ QVariant ChlTableModel::data(const QModelIndex& index, int role) const {
         return alignment;
     }
     if (role == Qt::FontRole) {
-        if (m_mode == EditorMode::Channels && column == 2) {
+        if (m_mode == EditorMode::Channels && column == 3) {
             QFont font = QGuiApplication::font();
             font.setBold(true);
             return font;
@@ -434,11 +435,11 @@ QVariant ChlTableModel::data(const QModelIndex& index, int role) const {
     if (role == Qt::ForegroundRole) {
         const QString value = table.value(object, column, index.row());
         const Palette& palette = themePalette(dark);
-        if (m_mode == EditorMode::Channels && column >= 11 && column <= 13 && value == "1")
+        if (m_mode == EditorMode::Channels && column >= 12 && column <= 14 && value == "1")
             return QColor(palette.warning);
         if (m_mode == EditorMode::Transponders && (column == 9 || column == 10) && value != "—")
             return QColor(palette.accent);
-        if (m_mode == EditorMode::Channels && column == 16 && value != "—")
+        if (m_mode == EditorMode::Channels && column == 17 && value != "—")
             return QColor(palette.accent);
         if (value == "—") return QColor(palette.muted);
         return {};

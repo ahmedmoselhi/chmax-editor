@@ -193,6 +193,7 @@ ApplicationWindow {
 
     function columnWeight(label) {
         var l = String(label).toLowerCase()
+        if (l === "picon") return 0.65
         if (l.indexOf("name") !== -1) return 2.8
         if (l.indexOf("provider") !== -1) return 1.8
         if (l.indexOf("sat") !== -1) return 1.4
@@ -253,7 +254,7 @@ ApplicationWindow {
 
     function centeredColumn(index) {
         var l = String(root.colLabels[index] || "").toLowerCase()
-        return ["#", "type", "pol", "sr", "sid", "index", "tp", "band", "ca", "lock", "skip", "hide", "channels", "angle"].indexOf(l) !== -1
+        return ["#", "picon", "type", "pol", "sr", "sid", "index", "tp", "band", "ca", "lock", "skip", "hide", "channels", "angle"].indexOf(l) !== -1
     }
 
     function primaryColumn(index) {
@@ -1789,6 +1790,7 @@ ApplicationWindow {
                                                         anchors.rightMargin: s(8)
                                                         hoverEnabled: true
                                                         onClicked: controller.sortByColumn(colIndex)
+                                                        enabled: root.colLabels[colIndex] !== "Picon"
                                                     }
 
                                                     Rectangle {
@@ -2000,8 +2002,25 @@ ApplicationWindow {
                                                         property int colIndex: index
                                                         width: root.colW(colIndex, root.colLabels, root.tableAvailableWidth)
                                                         height: rowDelegate.height
+                                                        Image {
+                                                            anchors.centerIn: parent
+                                                            width: s(34)
+                                                            height: s(30)
+                                                            visible: root.colLabels[colIndex] === "Picon"
+                                                            source: {
+                                                                if (!visible) return ""
+                                                                root.dataRev
+                                                                controller.piconFolder
+                                                                return controller.piconUrl(rowDelegate.rowIndex)
+                                                            }
+                                                            fillMode: Image.PreserveAspectFit
+                                                            smooth: true
+                                                            asynchronous: true
+                                                            cache: true
+                                                        }
                                                         Label {
                                                             anchors.fill: parent
+                                                            visible: root.colLabels[colIndex] !== "Picon"
                                                             verticalAlignment: Text.AlignVCenter
                                                             leftPadding: s(8); rightPadding: s(4)
                                                             horizontalAlignment: root.centeredColumn(colIndex) ? Text.AlignHCenter : Text.AlignLeft
@@ -2792,6 +2811,18 @@ ApplicationWindow {
         }
         AppMenuItem { text: "Export CSV…"; iconName: "export"; onTriggered: exportDialog.open() }
         AppMenuSeparator { }
+        AppMenuItem {
+            text: controller.piconFolder.length > 0 ? "Change picons folder…" : "Choose picons folder…"
+            iconName: "folder"
+            onTriggered: controller.choosePiconFolder()
+        }
+        AppMenuItem {
+            text: "Clear picons folder"
+            iconName: "close"
+            visible: controller.piconFolder.length > 0
+            onTriggered: controller.clearPiconFolder()
+        }
+        AppMenuSeparator { }
         AppMenuItem { text: "Renumber"; iconName: "renumber"; onTriggered: controller.renumber() }
         AppMenuItem { text: "Reload from disk"; iconName: "reload"; onTriggered: controller.reload() }
         AppMenuSeparator { }
@@ -2834,6 +2865,18 @@ ApplicationWindow {
             AppMenuItem { text: "Larger interface"; iconName: "add"; onTriggered: root.bumpScale(0.05) }
             AppMenuItem { text: "Smaller interface"; iconName: "minimize"; onTriggered: root.bumpScale(-0.05) }
             AppMenuItem { text: "Reset interface size"; iconName: "restore"; onTriggered: root.resetScale() }
+            AppMenuSeparator { }
+            AppMenuItem {
+                text: controller.piconFolder.length > 0 ? "Change picons folder…" : "Choose picons folder…"
+                iconName: "folder"
+                onTriggered: controller.choosePiconFolder()
+            }
+            AppMenuItem {
+                text: "Clear picons folder"
+                iconName: "close"
+                visible: controller.piconFolder.length > 0
+                onTriggered: controller.clearPiconFolder()
+            }
         }
         AppMenu {
             title: "Satellite"
@@ -2965,6 +3008,7 @@ ApplicationWindow {
         }
         function onModelChanged() {
             root.colLabels = controller.columnLabels()
+            root.dataRev++
             tableView.model = controller.tableModel
             tableView.selAnchor = -1
             tableView.currentIndex = -1
@@ -2981,7 +3025,8 @@ ApplicationWindow {
             inspectorRepeater.refresh()
         }
         function onTabsChanged() { root.refreshTabs() }
-        function onFilePathChanged() { root.refreshTabs(); root.refreshStats(); inspectorRepeater.refresh() }
+        function onFilePathChanged() { root.dataRev++; root.refreshTabs(); root.refreshStats(); inspectorRepeater.refresh() }
+        function onPiconFolderChanged() { root.dataRev++ }
         function onDarkChanged() { }
     }
 }

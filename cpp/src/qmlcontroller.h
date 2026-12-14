@@ -6,7 +6,9 @@
 #include <QObject>
 #include <QTimer>
 #include <QAbstractItemModel>
+#include <QHash>
 #include <QStringList>
+#include <QUrl>
 #include <QVariant>
 #include <memory>
 
@@ -14,6 +16,7 @@ class QmlController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString filePath READ filePath NOTIFY filePathChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY filePathChanged)
+    Q_PROPERTY(QString piconFolder READ piconFolder NOTIFY piconFolderChanged)
     Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(QString category READ category WRITE setCategory NOTIFY categoryChanged)
     Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY searchTextChanged)
@@ -63,6 +66,7 @@ public:
 
     QString filePath() const;
     QString fileName() const;
+    QString piconFolder() const { return m_piconFolder; }
     int mode() const;
     QString category() const;
     QString searchText() const { return m_searchText; }
@@ -124,6 +128,9 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE QString openFileDialog();
     Q_INVOKABLE QString saveFileDialog();
     Q_INVOKABLE QString exportFileDialog();
+    Q_INVOKABLE QUrl piconUrl(int row) const;
+    Q_INVOKABLE void choosePiconFolder();
+    Q_INVOKABLE void clearPiconFolder();
     Q_INVOKABLE QString validate();
     Q_INVOKABLE void reload();
     Q_INVOKABLE QVariantMap t2miSummaryMap();
@@ -147,6 +154,7 @@ Q_INVOKABLE QVariantList columnLabels();
 
 signals:
     void filePathChanged();
+    void piconFolderChanged();
     void modeChanged();
     void windowGeometryChanged();
     void layoutChanged();
@@ -166,11 +174,14 @@ signals:
 private:
     void connectCurrent();
     void saveSettings() const;
+    void rebuildPiconIndex();
     bool currentTabPristine() const;
 
     QVector<DocState> m_tabs;
     int m_activeTab = -1;
     bool m_dark = true;
+    QString m_piconFolder;
+    QHash<QString, QString> m_piconFiles;
     double m_scale = 1.0;
     QString m_statusText = QStringLiteral("Ready");
     QString m_searchText;

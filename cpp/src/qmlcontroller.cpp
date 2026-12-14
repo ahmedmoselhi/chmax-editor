@@ -7,6 +7,8 @@
 #include <QSet>
 #include <QSettings>
 #include <QFileDialog>
+#include <QDirIterator>
+#include <QImageReader>
 #include <QTimer>
 #include <algorithm>
 
@@ -21,6 +23,95 @@
 #endif
 
 namespace {
+
+const QSet<QString>& piconImageExtensions() {
+    static const QSet<QString> extensions{
+        QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
+        QStringLiteral("bmp"), QStringLiteral("webp")};
+    return extensions;
+}
+
+QString hexIdentifier(qlonglong value) {
+    return value < 0 ? QString() : QString::number(value, 16).toLower();
+}
+
+qlonglong receiverField(const JObjectPtr& object, const QStringList& keys) {
+    if (!object) return -1;
+    for (const QString& key : keys) {
+        const JValue* value = object->get(key);
+        if (!value || value->isNull()) continue;
+        const qlonglong number = value->toInt(-1);
+        if (number >= 0) return number;
+        QString text = value->toString().trimmed();
+        if (text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) text.remove(0, 2);
+        bool ok = false;
+        const qlonglong hex = text.toLongLong(&ok, 16);
+        if (ok && hex >= 0) return hex;
+    }
+    return -1;
+}
+
+qlonglong receiverField(const JObjectPtr& channel, const JObjectPtr& tp,
+                        const QStringList& keys) {
+    const qlonglong fromChannel = receiverField(channel, keys);
+    return fromChannel >= 0 ? fromChannel : receiverField(tp, keys);
+}
+
+QString receiverPiconStem(const JObjectPtr& channel, const ChlDocument* document) {
+    if (!channel || !document) return {};
+    const JObjectPtr tp = document->tpForChannel(channel);
+    if (!tp) return {};
+    const JObjectPtr sat = document->satByIndex.value(tp->integer("SatIndex", -1));
+    if (!sat) return {};
+
+    const qlonglong sid = receiverField(channel, {QStringLiteral("SID")});
+    const qlonglong frequency = receiverField(tp, {QStringLiteral("Freq")});
+    qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
+    if (sid < 0 || frequency < 0 || orbitalPosition < 0 || orbitalPosition > 3600) return {};
+    if (orbitalPosition > 1800) orbitalPosition = 3600 - orbitalPosition;
+
+    const QString polarization = tp->string(QStringLiteral("Pol")).trimmed().toUpper();
+    QString polarizationCode;
+    if (polarization == QStringLiteral("H") || polarization == QStringLiteral("0"))
+        polarizationCode = QStringLiteral("0");
+    else if (polarization == QStringLiteral("V") || polarization == QStringLiteral("1"))
+        polarizationCode = QStringLiteral("1");
+    else
+        return {};
+
+    // Gosat/Forever/Sunplus/GX channel picons use the receiver DVB form:
+    // 0_0_0_<orbital position hex>_<frequency hex>_<pol>_<SID hex>.
+    return QStringLiteral("0_0_0_%1_%2_%3_%4")
+        .arg(hexIdentifier(orbitalPosition), hexIdentifier(frequency),
+             polarizationCode, hexIdentifier(sid));
+}
+
+QString enigma2PiconStem(const JObjectPtr& channel, const ChlDocument* document) {
+    if (!channel || !document) return {};
+    const JObjectPtr tp = document->tpForChannel(channel);
+    const JObjectPtr sat = tp ? document->satByIndex.value(tp->integer("SatIndex", -1)) : JObjectPtr();
+    const qlonglong sid = receiverField(channel, {QStringLiteral("SID")});
+    const qlonglong tsid = receiverField(channel, tp,
+        {QStringLiteral("TSID"), QStringLiteral("TID")});
+    const qlonglong onid = receiverField(channel, tp,
+        {QStringLiteral("ONID"), QStringLiteral("NID")});
+    if (sid < 0 || tsid < 0 || onid < 0) return {};
+
+    qlonglong namespaceId = receiverField(channel, tp,
+        {QStringLiteral("Namespace"), QStringLiteral("namespace")});
+    if (namespaceId < 0) {
+        qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
+        if (orbitalPosition < 0 || orbitalPosition > 3600) return {};
+        if (orbitalPosition > 1800) orbitalPosition = 3600 - orbitalPosition;
+        namespaceId = orbitalPosition << 16;
+    }
+
+    const QString serviceType = channel->string(QStringLiteral("TVType")) == RADIO
+        ? QStringLiteral("2") : QStringLiteral("1");
+    return QStringLiteral("1_0_%1_%2_%3_%4_%5_0_0_0")
+        .arg(serviceType, hexIdentifier(sid), hexIdentifier(tsid),
+             hexIdentifier(onid), hexIdentifier(namespaceId));
+}
 
 // Keep the receiver's original JSON type when a value is edited in the generic
 // field editor.  In particular the CHMax multistream/T2-MI parameters
@@ -81,6 +172,8 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     m_inspectorHeight = s.value(QStringLiteral("layout/inspectorHeight"), 200.0).toDouble();
     m_inspectorWidth = s.value(QStringLiteral("layout/inspectorWidth"), 312.0).toDouble();
     m_summaryHeight = s.value(QStringLiteral("layout/summaryHeight"), 112.0).toDouble();
+    m_piconFolder = s.value(QStringLiteral("picons/folder")).toString();
+    rebuildPiconIndex();
 
     m_settingsSaveTimer.setSingleShot(true);
     connect(&m_settingsSaveTimer, &QTimer::timeout, this, [this] { saveSettings(); });
@@ -124,6 +217,64 @@ QString QmlController::fileName() const {
     auto* c = current();
     if (!c || !c->doc) return QStringLiteral("Untitled.chl");
     return c->doc->path.isEmpty() ? QStringLiteral("Untitled.chl") : QFileInfo(c->doc->path).fileName();
+}
+
+QUrl QmlController::piconUrl(int row) const {
+    const DocState* state = current();
+    if (!state || state->mode != EditorMode::Channels || !state->model || !state->doc)
+        return {};
+    const JObjectPtr channel = state->model->objectAt(row);
+    if (!channel) return {};
+
+    const QStringList stems{receiverPiconStem(channel, state->doc.get()),
+                            enigma2PiconStem(channel, state->doc.get())};
+    for (const QString& stem : stems) {
+        if (stem.isEmpty()) continue;
+        const QString path = m_piconFiles.value(stem.toCaseFolded());
+        if (!path.isEmpty()) return QUrl::fromLocalFile(path);
+    }
+    return {};
+}
+
+void QmlController::rebuildPiconIndex() {
+    m_piconFiles.clear();
+    const QDir root(m_piconFolder);
+    if (m_piconFolder.isEmpty() || !root.exists()) return;
+
+    QDirIterator files(root.absolutePath(), QDir::Files | QDir::NoDotAndDotDot,
+                       QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QFileInfo info(files.next());
+        const QString suffix = info.suffix().toCaseFolded();
+        if (!suffix.isEmpty() && !piconImageExtensions().contains(suffix)) continue;
+        if (suffix.isEmpty() && QImageReader(info.filePath()).format().isEmpty()) continue;
+        const QString key = (suffix.isEmpty() ? info.fileName() : info.completeBaseName()).toCaseFolded();
+        if (!key.isEmpty() && !m_piconFiles.contains(key))
+            m_piconFiles.insert(key, info.absoluteFilePath());
+    }
+}
+
+void QmlController::choosePiconFolder() {
+    const QString start = !m_piconFolder.isEmpty() && QDir(m_piconFolder).exists()
+        ? m_piconFolder : QDir::homePath();
+    const QString selected = QFileDialog::getExistingDirectory(
+        nullptr, QObject::tr("Choose picons folder"), start);
+    if (selected.isEmpty()) return;
+
+    const QString normalized = QDir::cleanPath(QFileInfo(selected).absoluteFilePath());
+    if (normalized == m_piconFolder) return;
+    m_piconFolder = normalized;
+    rebuildPiconIndex();
+    saveSettings();
+    emit piconFolderChanged();
+}
+
+void QmlController::clearPiconFolder() {
+    if (m_piconFolder.isEmpty()) return;
+    m_piconFolder.clear();
+    m_piconFiles.clear();
+    saveSettings();
+    emit piconFolderChanged();
 }
 
 int QmlController::mode() const { auto* c = current(); return c ? static_cast<int>(c->mode) : 0; }
@@ -306,6 +457,7 @@ void QmlController::saveSettings() const {
     s.setValue(QStringLiteral("layout/inspectorHeight"), m_inspectorHeight);
     s.setValue(QStringLiteral("layout/inspectorWidth"), m_inspectorWidth);
     s.setValue(QStringLiteral("layout/summaryHeight"), m_summaryHeight);
+    s.setValue(QStringLiteral("picons/folder"), m_piconFolder);
 }
 
 void QmlController::setDark(bool dark) {
@@ -758,12 +910,17 @@ bool QmlController::exportCsv(const QString& path) {
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
     QTextStream out(&f);
     QStringList hdr;
-    for (int col = 0; col < c->model->columnCount(); ++col)
-        hdr << c->model->headerData(col, Qt::Horizontal, Qt::DisplayRole).toString();
+    QVector<int> exportColumns;
+    for (int col = 0; col < c->model->columnCount(); ++col) {
+        const QString label = c->model->headerData(col, Qt::Horizontal, Qt::DisplayRole).toString();
+        if (label == QStringLiteral("Picon")) continue;
+        exportColumns.append(col);
+        hdr << label;
+    }
     out << hdr.join(',') << "\n";
     for (int r = 0; r < c->model->rowCount(); ++r) {
         QStringList row;
-        for (int col = 0; col < c->model->columnCount(); ++col) {
+        for (int col : exportColumns) {
             QString v = c->model->data(c->model->index(r, col), Qt::DisplayRole).toString();
             v.replace('"', """");
             row << ("\"" + v + "\"");
