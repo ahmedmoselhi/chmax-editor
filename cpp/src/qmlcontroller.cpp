@@ -467,6 +467,10 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     m_inspectorWidth = s.value(QStringLiteral("layout/inspectorWidth"), 312.0).toDouble();
     m_summaryHeight = s.value(QStringLiteral("layout/summaryHeight"), 112.0).toDouble();
     m_piconFolder = s.value(QStringLiteral("picons/folder")).toString();
+    // An existing folder choice counts as configured (upgrades); a fresh
+    // install has no default folder and is asked once on first launch.
+    m_piconFolderConfigured = s.value(QStringLiteral("picons/configured"), false).toBool()
+        || !m_piconFolder.isEmpty();
     rebuildPiconIndex();
 
     m_settingsSaveTimer.setSingleShot(true);
@@ -620,6 +624,20 @@ void QmlController::rebuildPiconIndex() {
     }
 }
 
+void QmlController::ensurePiconFolderChosenOnFirstRun() {
+    if (m_piconFolderConfigured) return;
+    // Never block the CI/headless smoke test on a modal dialog.
+    if (QCoreApplication::arguments().contains(QStringLiteral("--smoke-test"))) return;
+
+    // Remember that first-run setup was offered (even if cancelled) so the
+    // user is only asked once; the choice itself is persisted by
+    // choosePiconFolder()/saveSettings() and reused on later launches.
+    m_piconFolderConfigured = true;
+    saveSettings();
+    if (!m_piconFolder.isEmpty() && QDir(m_piconFolder).exists()) return;
+    choosePiconFolder();
+}
+
 void QmlController::choosePiconFolder() {
     const QString start = !m_piconFolder.isEmpty() && QDir(m_piconFolder).exists()
         ? m_piconFolder : QDir::homePath();
@@ -632,8 +650,9 @@ void QmlController::choosePiconFolder() {
         ? dialog.selectedFiles().value(0) : QString();
     if (selected.isEmpty()) return;
 
+    m_piconFolderConfigured = true;
     const QString normalized = QDir::cleanPath(QFileInfo(selected).absoluteFilePath());
-    if (normalized == m_piconFolder) return;
+    if (normalized == m_piconFolder) { saveSettings(); return; }
     m_piconFolder = normalized;
     rebuildPiconIndex();
     saveSettings();
@@ -1320,6 +1339,7 @@ void QmlController::saveSettings() const {
     s.setValue(QStringLiteral("layout/inspectorWidth"), m_inspectorWidth);
     s.setValue(QStringLiteral("layout/summaryHeight"), m_summaryHeight);
     s.setValue(QStringLiteral("picons/folder"), m_piconFolder);
+    s.setValue(QStringLiteral("picons/configured"), m_piconFolderConfigured);
 }
 
 void QmlController::setDark(bool dark) {

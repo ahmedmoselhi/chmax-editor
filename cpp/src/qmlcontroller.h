@@ -135,6 +135,7 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE QString saveFileDialog();
     Q_INVOKABLE QString exportFileDialog();
     Q_INVOKABLE QUrl piconUrl(int row) const;
+    Q_INVOKABLE void ensurePiconFolderChosenOnFirstRun();
     Q_INVOKABLE QVariantMap choosePiconForChannel(int row);
     Q_INVOKABLE void choosePiconFolder();
     Q_INVOKABLE void clearPiconFolder();
@@ -212,6 +213,7 @@ private:
     int m_activeTab = -1;
     bool m_dark = true;
     QString m_piconFolder;
+    bool m_piconFolderConfigured = false;
     QHash<QString, QString> m_piconFiles;
 
     QNetworkAccessManager* m_network = nullptr;

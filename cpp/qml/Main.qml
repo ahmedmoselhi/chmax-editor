@@ -32,6 +32,7 @@ ApplicationWindow {
         root.refreshStats()
         root.refreshTabs()
         root.colLabels = controller.columnLabels()
+        controller.ensurePiconFolderChosenOnFirstRun()
     }
 
     Timer {

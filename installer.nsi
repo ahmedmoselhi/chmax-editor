@@ -12,8 +12,11 @@ OutFile "dist\CHMaxEditor-Setup-${APP_VERSION}-x64.exe"
 Icon "cpp\assets\chmax.ico"
 InstallDir "$PROGRAMFILES64\CHMax Editor"
 RequestExecutionLevel admin
-SetCompressor /SOLID lzma
-CRCCheck force
+# Non-solid LZMA and no forced CRC pre-check: /SOLID plus CRCCheck force made
+# the setup decompress and CRC-scan the whole multi-hundred-MB Qt payload
+# before showing its first page, causing a long delay after clicking it.
+# Per-file CRCs are still verified during extraction (the default).
+SetCompressor lzma
 BrandingText "CHMax Editor"
 
 !include "LogicLib.nsh"
