@@ -1512,6 +1512,7 @@ ApplicationWindow {
                                 Label { text: "T2-MI " + root.stat("t2miTransponders"); color: root.cMuted; font.pixelSize: s(9) }
                                 Label { text: "MULTI " + root.stat("multistreamTransponders"); color: root.cMuted; font.pixelSize: s(9) }
                                 Item { Layout.fillWidth: true }
+                                Label { text: root.stat("picons") + " picons"; color: root.cDim; font.pixelSize: s(9) }
                                 Label { text: root.stat("satellites") + " sats"; color: root.cDim; font.pixelSize: s(9) }
                             }
                         }
@@ -2110,21 +2111,52 @@ ApplicationWindow {
                                                         property int colIndex: index
                                                         width: root.colW(colIndex, root.colLabels, root.tableAvailableWidth)
                                                         height: rowDelegate.height
-                                                        Image {
-                                                            anchors.centerIn: parent
-                                                            width: s(34)
-                                                            height: s(30)
+                                                        Item {
+                                                            anchors.fill: parent
                                                             visible: root.colLabels[colIndex] === "Picon"
-                                                            source: {
-                                                                if (!visible) return ""
-                                                                root.dataRev
-                                                                controller.piconFolder
-                                                                return controller.piconUrl(rowDelegate.rowIndex)
+                                                            Image {
+                                                                id: piconImage
+                                                                anchors.centerIn: parent
+                                                                width: s(34)
+                                                                height: s(30)
+                                                                source: {
+                                                                    if (!parent.parent.visible) return ""
+                                                                    root.dataRev
+                                                                    controller.piconFolder
+                                                                    return controller.piconUrl(rowDelegate.rowIndex)
+                                                                }
+                                                                fillMode: Image.PreserveAspectFit
+                                                                smooth: true
+                                                                asynchronous: true
+                                                                cache: false
                                                             }
-                                                            fillMode: Image.PreserveAspectFit
-                                                            smooth: true
-                                                            asynchronous: true
-                                                            cache: true
+                                                            Rectangle {
+                                                                id: piconClickButton
+                                                                objectName: "piconPlaceholder"
+                                                                visible: piconImage.status === Image.Error || piconImage.status === Image.Null
+                                                                anchors.centerIn: parent
+                                                                width: s(34); height: s(30)
+                                                                radius: s(6)
+                                                                color: piconHover.containsMouse ? root.a(root.cAccent, 0.16) : "transparent"
+                                                                border.width: 1
+                                                                border.color: piconHover.containsMouse ? root.cAccent : root.cBorderSoft
+                                                                AppIcon {
+                                                                    anchors.centerIn: parent
+                                                                    name: "add"
+                                                                    tone: piconHover.containsMouse ? "accent" : ""
+                                                                    size: 12
+                                                                    opacity: piconHover.containsMouse ? 1.0 : 0.55
+                                                                }
+                                                            }
+                                                            MouseArea {
+                                                                id: piconHover
+                                                                objectName: "piconPlaceholderMouse"
+                                                                anchors.fill: piconClickButton
+                                                                z: 100
+                                                                hoverEnabled: true
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                acceptedButtons: Qt.NoButton
+                                                            }
                                                         }
                                                         Label {
                                                             anchors.fill: parent
@@ -2150,6 +2182,26 @@ ApplicationWindow {
                                                 hoverEnabled: true
                                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                 onClicked: (mouse) => {
+                                                    var localX = mouse.x
+                                                    var piconIndex = root.colLabels.indexOf("Picon")
+                                                    if (piconIndex >= 0) {
+                                                        var piconX = root.rowIconWidth
+                                                        for (var ci = 0; ci < piconIndex; ++ci)
+                                                            piconX += root.colW(ci, root.colLabels, root.tableAvailableWidth)
+                                                        var piconWidth = root.colW(piconIndex, root.colLabels, root.tableAvailableWidth)
+                                                        if (localX >= piconX && localX < piconX + piconWidth) {
+                                                            if (mouse.button === Qt.LeftButton) {
+                                                                tableView.forceActiveFocus()
+                                                                var piconResult = controller.choosePiconForChannel(rowDelegate.rowIndex)
+                                                                if (piconResult.error && String(piconResult.error).length > 0)
+                                                                    root.statusText = String(piconResult.error)
+                                                                else if (piconResult.selected)
+                                                                    root.statusText = "Picon updated"
+                                                                root.dataRev++
+                                                            }
+                                                            return
+                                                        }
+                                                    }
                                                     tableView.forceActiveFocus()
                                                     var row = rowDelegate.rowIndex
                                                     if (mouse.button === Qt.RightButton) {
@@ -2605,7 +2657,7 @@ ApplicationWindow {
         standardButtons: Dialog.NoButton
         preferredWidth: 780
         minDialogWidth: s(620)
-        minDialogHeight: s(320)
+        minDialogHeight: s(440)
         closePolicy: running ? Popup.NoAutoClose
                              : Popup.CloseOnEscape | Popup.CloseOnPressOutside
         property bool running: false
@@ -2613,14 +2665,82 @@ ApplicationWindow {
         property int progressDone: 0
         property int progressTotal: 0
         property string resultText: ""
+        property var satModel: []
+        property var satChecked: ({})
+
+        function refreshSatellites() {
+            var model = controller.satellites()
+            satModel = model
+            var checked = {}
+            for (var i = 0; i < model.length; ++i)
+                checked[String(model[i].index)] = true
+            satChecked = checked
+        }
+        function selectedSatelliteCount() {
+            var count = 0
+            for (var i = 0; i < satModel.length; ++i) {
+                if (satChecked[String(satModel[i].index)] === true) ++count
+            }
+            return count
+        }
+        function satelliteSelectionLabel() {
+            var total = satModel.length
+            if (total === 0) return "All satellites"
+            var count = selectedSatelliteCount()
+            if (count === total) return "All satellites (" + total + ")"
+            if (count === 0) return "No satellites selected"
+            return count + " of " + total + " satellites"
+        }
+        function setSatelliteChecked(index, isChecked) {
+            var updated = {}
+            for (var key in satChecked) updated[key] = satChecked[key]
+            updated[String(index)] = isChecked
+            satChecked = updated
+        }
+        function setAllSatellites(isChecked) {
+            var updated = {}
+            for (var i = 0; i < satModel.length; ++i)
+                updated[String(satModel[i].index)] = isChecked
+            satChecked = updated
+        }
+        function selectedSatelliteIndices() {
+            var out = []
+            for (var i = 0; i < satModel.length; ++i) {
+                var index = satModel[i].index
+                if (satChecked[String(index)] === true) out.push(index)
+            }
+            return out
+        }
+        function allSatellitesSelected() {
+            return satModel.length === 0 || selectedSatelliteCount() === satModel.length
+        }
+        function openSatellitePopup() {
+            var pos = lyngsatSatSelector.mapToItem(Overlay.overlay, 0, 0)
+            var overlayHeight = Overlay.overlay ? Overlay.overlay.height : root.height
+            var desired = Math.min(s(280), Math.max(s(120),
+                    s(42) + Math.min(satModel.length, 6) * s(34)))
+            var gap = s(4)
+            var below = overlayHeight - (pos.y + lyngsatSatSelector.height) - s(8)
+            var above = pos.y - s(8)
+            if (below >= Math.min(desired, s(140)) || below >= above) {
+                lyngsatSatPopup.y = lyngsatSatSelector.height + gap
+                lyngsatSatPopup.height = Math.max(s(96), Math.min(desired, below))
+            } else {
+                lyngsatSatPopup.height = Math.max(s(96), Math.min(desired, above))
+                lyngsatSatPopup.y = -lyngsatSatPopup.height - gap
+            }
+            lyngsatSatPopup.open()
+        }
         onOpened: {
             if (!running) {
                 resultText = ""
                 statusText = ""
                 progressDone = 0
                 progressTotal = 0
+                refreshSatellites()
             }
         }
+        onClosed: lyngsatSatPopup.close()
         contentItem: ColumnLayout {
             spacing: s(10)
             Label {
@@ -2628,7 +2748,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: root.cMuted
                 font.pixelSize: s(11)
-                text: "Search the LyngSat logo index by channel name and save matching picons into the selected folder as <angle>_<frequency>_<SID>_mid.png."
+                text: "Search the LyngSat logo index by channel name (including partial names and numeric 1–9 pages) and save matching picons into the selected folder as <angle>_<frequency>_<SID>_mid.png."
             }
             Label {
                 Layout.fillWidth: true
@@ -2646,6 +2766,57 @@ ApplicationWindow {
                 CheckBox { id: lyngsatTv; text: "TV channels"; checked: true; enabled: !lyngsatDialog.running }
                 CheckBox { id: lyngsatRadio; text: "Radio channels"; checked: true; enabled: !lyngsatDialog.running }
                 CheckBox { id: lyngsatOverwrite; text: "Overwrite existing picons"; checked: false; enabled: !lyngsatDialog.running }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: s(8)
+                Label {
+                    text: "Satellites"
+                    color: root.cMuted
+                    font.pixelSize: s(11)
+                    Layout.preferredWidth: s(74)
+                }
+                Rectangle {
+                    id: lyngsatSatSelector
+                    objectName: "lyngsatSatSelector"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: s(36)
+                    radius: s(9)
+                    color: root.cPanelAlt
+                    border.width: 1
+                    border.color: lyngsatSatPopup.opened ? root.cAccent : root.cBorderSoft
+                    opacity: enabled ? 1.0 : 0.55
+                    enabled: !lyngsatDialog.running
+                    Label {
+                        anchors.left: parent.left
+                        anchors.leftMargin: s(11)
+                        anchors.right: satChevron.left
+                        anchors.rightMargin: s(6)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: lyngsatDialog.satelliteSelectionLabel()
+                        color: root.cText
+                        font.pixelSize: s(12)
+                        elide: Text.ElideRight
+                    }
+                    AppIcon {
+                        id: satChevron
+                        anchors.right: parent.right
+                        anchors.rightMargin: s(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "chevron-down"
+                        size: 13
+                    }
+                    MouseArea {
+                        id: lyngsatSatMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (lyngsatSatPopup.opened) lyngsatSatPopup.close()
+                            else lyngsatDialog.openSatellitePopup()
+                        }
+                    }
+                }
             }
             ProgressBar {
                 Layout.fillWidth: true
@@ -2700,7 +2871,10 @@ ApplicationWindow {
                     enabled: controller.piconFolder.length > 0
                              && controller.filePath.length > 0
                              && (lyngsatTv.checked || lyngsatRadio.checked)
+                             && (lyngsatDialog.satModel.length === 0
+                                 || lyngsatDialog.selectedSatelliteCount() > 0)
                     onClicked: {
+                        lyngsatSatPopup.close()
                         lyngsatDialog.resultText = ""
                         lyngsatDialog.statusText = "Starting…"
                         lyngsatDialog.progressDone = 0
@@ -2708,9 +2882,70 @@ ApplicationWindow {
                         lyngsatDialog.running = true
                         controller.startLyngsatDownload(lyngsatTv.checked,
                                                          lyngsatRadio.checked,
-                                                         lyngsatOverwrite.checked)
+                                                         lyngsatOverwrite.checked,
+                                                         lyngsatDialog.selectedSatelliteIndices())
                     }
                 }
+            }
+        }
+    }
+
+    Popup {
+        id: lyngsatSatPopup
+        objectName: "lyngsatSatPopup"
+        parent: lyngsatSatSelector
+        x: 0
+        y: lyngsatSatSelector.height + s(4)
+        width: lyngsatSatSelector.width
+        height: s(140)
+        padding: s(8)
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle {
+            radius: s(10)
+            color: root.cPanel
+            border.width: 1
+            border.color: root.cBorder
+        }
+        contentItem: ColumnLayout {
+            spacing: s(6)
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: s(6)
+                Label {
+                    Layout.fillWidth: true
+                    text: "Only selected satellites"
+                    color: root.cMuted
+                    font.pixelSize: s(10)
+                    elide: Text.ElideRight
+                }
+                GhostButton {
+                    text: "All"
+                    implicitHeight: s(26)
+                    onClicked: lyngsatDialog.setAllSatellites(true)
+                }
+                GhostButton {
+                    text: "None"
+                    implicitHeight: s(26)
+                    onClicked: lyngsatDialog.setAllSatellites(false)
+                }
+            }
+            ListView {
+                id: lyngsatSatList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: lyngsatDialog.satModel
+                spacing: s(1)
+                delegate: CheckBox {
+                    width: lyngsatSatList.width
+                    text: modelData.label
+                    checked: lyngsatDialog.satChecked[String(modelData.index)] === true
+                    font.pixelSize: s(11)
+                    onToggled: lyngsatDialog.setSatelliteChecked(modelData.index, checked)
+                }
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             }
         }
     }
@@ -3308,7 +3543,7 @@ ApplicationWindow {
         }
         function onTabsChanged() { root.refreshTabs() }
         function onFilePathChanged() { root.dataRev++; root.refreshTabs(); root.refreshStats(); inspectorRepeater.refresh() }
-        function onPiconFolderChanged() { root.dataRev++ }
+        function onPiconFolderChanged() { root.dataRev++; root.refreshStats() }
         function onLyngsatProgress(done, total, message) {
             if (!lyngsatDialog.running) lyngsatDialog.running = true
             lyngsatDialog.progressDone = done

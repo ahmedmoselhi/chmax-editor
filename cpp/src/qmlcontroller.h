@@ -135,10 +135,13 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE QString saveFileDialog();
     Q_INVOKABLE QString exportFileDialog();
     Q_INVOKABLE QUrl piconUrl(int row) const;
+    Q_INVOKABLE QVariantMap choosePiconForChannel(int row);
     Q_INVOKABLE void choosePiconFolder();
     Q_INVOKABLE void clearPiconFolder();
     Q_INVOKABLE QVariantMap convertEnigma2Picons();
-    Q_INVOKABLE void startLyngsatDownload(bool includeTv, bool includeRadio, bool overwriteExisting);
+    Q_INVOKABLE void startLyngsatDownload(bool includeTv, bool includeRadio,
+                                          bool overwriteExisting,
+                                          const QVariantList& satelliteIndices = QVariantList());
     Q_INVOKABLE void cancelLyngsatDownload();
     Q_INVOKABLE QString validate();
     Q_INVOKABLE void reload();

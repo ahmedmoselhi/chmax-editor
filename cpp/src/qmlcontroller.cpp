@@ -138,6 +138,78 @@ QString absoluteLyngsatUrl(const QString& path) {
     return QStringLiteral("https://www.lyngsat.com/") + path;
 }
 
+QStringList lyngsatNameTokens(const QString& name) {
+    static const QSet<QString> qualityTokens{
+        QStringLiteral("hd"), QStringLiteral("fhd"), QStringLiteral("uhd"),
+        QStringLiteral("sd"), QStringLiteral("hevc"), QStringLiteral("h264"),
+        QStringLiteral("h265"), QStringLiteral("mpeg2"), QStringLiteral("mpeg4"),
+        QStringLiteral("avc"), QStringLiteral("4k"), QStringLiteral("8k"),
+        QStringLiteral("1080p"), QStringLiteral("720p"), QStringLiteral("2160p")};
+    static const QSet<QString> trailingNoise{
+        QStringLiteral("tv"), QStringLiteral("television"), QStringLiteral("channel"),
+        QStringLiteral("network"), QStringLiteral("sat"), QStringLiteral("satellite")};
+
+    QStringList tokens;
+    QString current;
+    auto flush = [&]() {
+        if (current.isEmpty()) return;
+        QString token = current.toCaseFolded();
+        current.clear();
+        if (qualityTokens.contains(token)) return;
+        const QString withoutQuality = lyngsatNormalizedNameWithoutQuality(token);
+        if (!withoutQuality.isEmpty()) token = withoutQuality;
+        if (token.isEmpty() || qualityTokens.contains(token)) return;
+        tokens.append(token);
+    };
+    for (const QChar c : name) {
+        if (c.isLetterOrNumber()) current.append(c);
+        else flush();
+    }
+    flush();
+
+    // "2M TV" and "2M MAROC HD" share the distinctive "2M" brand once the
+    // generic trailing "TV" token is ignored.
+    while (tokens.size() > 1 && trailingNoise.contains(tokens.last())) {
+        QStringList candidate = tokens;
+        candidate.removeLast();
+        bool hasLetter = false;
+        for (const QString& token : candidate) {
+            for (const QChar c : token) {
+                if (c.isLetter()) { hasLetter = true; break; }
+            }
+            if (hasLetter) break;
+        }
+        if (!hasLetter) break;
+        tokens = candidate;
+    }
+    return tokens;
+}
+
+bool lyngsatPartialTokensUsable(const QStringList& tokens) {
+    static const QSet<QString> noiseTokens{
+        QStringLiteral("tv"), QStringLiteral("television"), QStringLiteral("channel"),
+        QStringLiteral("network"), QStringLiteral("sat"), QStringLiteral("satellite")};
+    if (tokens.isEmpty()) return false;
+    int characters = 0;
+    bool hasLetter = false;
+    bool hasInformativeToken = false;
+    for (const QString& token : tokens) {
+        characters += token.size();
+        if (!noiseTokens.contains(token)) hasInformativeToken = true;
+        for (const QChar c : token) {
+            if (c.isLetter()) { hasLetter = true; break; }
+        }
+    }
+    return characters >= 2 && hasLetter && hasInformativeToken;
+}
+
+int lyngsatCommonPrefixLength(const QStringList& a, const QStringList& b) {
+    const int count = std::min(a.size(), b.size());
+    int common = 0;
+    while (common < count && a.at(common) == b.at(common)) ++common;
+    return common;
+}
+
 const LyngsatLogoEntry* findLyngsatEntry(const QVector<LyngsatLogoEntry>& entries,
                                          const QString& channelName) {
     // 1. Exact (case-insensitive) name match.
@@ -154,7 +226,7 @@ const LyngsatLogoEntry* findLyngsatEntry(const QVector<LyngsatLogoEntry>& entrie
         }
     }
 
-    // 3. Last resort: ignore quality suffixes such as "HD" or "UHD".
+    // 3. Ignore quality suffixes such as "HD" or "UHD".
     const QString withoutQuality = lyngsatNormalizedNameWithoutQuality(normalized);
     if (!withoutQuality.isEmpty() && withoutQuality != normalized) {
         for (const LyngsatLogoEntry& entry : entries) {
@@ -162,7 +234,33 @@ const LyngsatLogoEntry* findLyngsatEntry(const QVector<LyngsatLogoEntry>& entrie
                 return &entry;
         }
     }
-    return nullptr;
+
+    // 4. Conservative partial match: one name's meaningful tokens are a
+    //    prefix of the other's, e.g. "2M MAROC HD" -> "2M TV".
+    const QStringList channelTokens = lyngsatNameTokens(channelName);
+    if (channelTokens.isEmpty()) return nullptr;
+    const LyngsatLogoEntry* bestPartial = nullptr;
+    int bestCommon = 0;
+    int bestExtra = 0;
+    for (const LyngsatLogoEntry& entry : entries) {
+        const QStringList entryTokens = lyngsatNameTokens(entry.name);
+        if (entryTokens.isEmpty()) continue;
+        const int common = lyngsatCommonPrefixLength(channelTokens, entryTokens);
+        if (common == 0) continue;
+        const int shorterLength = std::min(channelTokens.size(), entryTokens.size());
+        if (common != shorterLength) continue;
+        const QStringList& shorter = channelTokens.size() <= entryTokens.size()
+            ? channelTokens : entryTokens;
+        if (!lyngsatPartialTokensUsable(shorter)) continue;
+        const int extra = std::max(channelTokens.size(), entryTokens.size()) - common;
+        if (!bestPartial || common > bestCommon
+            || (common == bestCommon && extra < bestExtra)) {
+            bestPartial = &entry;
+            bestCommon = common;
+            bestExtra = extra;
+        }
+    }
+    return bestPartial;
 }
 
 struct Enigma2PiconReference {
@@ -415,6 +513,74 @@ QString QmlController::fileName() const {
     return c->doc->path.isEmpty() ? QStringLiteral("Untitled.chl") : QFileInfo(c->doc->path).fileName();
 }
 
+QVariantMap QmlController::choosePiconForChannel(int row) {
+    QVariantMap result;
+    result[QStringLiteral("error")] = QString();
+    result[QStringLiteral("selected")] = false;
+
+    const DocState* state = current();
+    if (!state || state->mode != EditorMode::Channels || !state->model || !state->doc) {
+        result[QStringLiteral("error")] = tr("Channel picons can only be selected in Channels view.");
+        return result;
+    }
+    const JObjectPtr channel = state->model->objectAt(row);
+    if (!channel) {
+        result[QStringLiteral("error")] = tr("Invalid channel row.");
+        return result;
+    }
+    if (m_piconFolder.isEmpty() || !QDir(m_piconFolder).exists()) {
+        result[QStringLiteral("error")] = tr("Choose an available picons folder first.");
+        return result;
+    }
+
+    const QString stem = chmaxPiconStem(channel, state->doc.get());
+    if (stem.isEmpty()) {
+        result[QStringLiteral("error")] = tr("This channel has no valid picon name.");
+        return result;
+    }
+
+    const QString selected = QFileDialog::getOpenFileName(
+        nullptr, tr("Choose picon for %1").arg(channel->string(QStringLiteral("Name"))),
+        m_piconFolder, tr("PNG images (*.png);;All image files (*.png *.jpg *.jpeg *.bmp *.webp)"));
+    if (selected.isEmpty()) return result;
+
+    const QFileInfo sourceInfo(selected);
+    if (!sourceInfo.exists() || !sourceInfo.isFile()) {
+        result[QStringLiteral("error")] = tr("The selected picon file is not available.");
+        return result;
+    }
+
+    QImage image;
+    if (!image.load(sourceInfo.absoluteFilePath())) {
+        result[QStringLiteral("error")] = tr("The selected file is not a readable image.");
+        return result;
+    }
+
+    const QString target = QDir(m_piconFolder).filePath(stem + QStringLiteral(".png"));
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly)) {
+        result[QStringLiteral("error")] = tr("Could not replace the channel picon.");
+        return result;
+    }
+    if (!image.save(&file, "PNG") || !file.commit()) {
+        result[QStringLiteral("error")] = tr("Could not save the channel picon as PNG.");
+        return result;
+    }
+
+    const QStringList others = QDir(m_piconFolder).entryList(
+        QStringList{stem + QStringLiteral(".*")}, QDir::Files);
+    for (const QString& name : others) {
+        const QString path = QDir(m_piconFolder).filePath(name);
+        if (path != target) QFile::remove(path);
+    }
+
+    rebuildPiconIndex();
+    emit piconFolderChanged();
+    result[QStringLiteral("selected")] = true;
+    result[QStringLiteral("path")] = target;
+    return result;
+}
+
 QUrl QmlController::piconUrl(int row) const {
     const DocState* state = current();
     if (!state || state->mode != EditorMode::Channels || !state->model || !state->doc)
@@ -582,12 +748,16 @@ QVariantMap QmlController::convertEnigma2Picons() {
     result[QStringLiteral("unmatched")] = unmatched;
     result[QStringLiteral("alreadyExists")] = alreadyExists;
     result[QStringLiteral("failed")] = failed;
-    if (created > 0) rebuildPiconIndex();
+    if (created > 0) {
+        rebuildPiconIndex();
+        emit piconFolderChanged();
+    }
     return result;
 }
 
 void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
-                                         bool overwriteExisting) {
+                                         bool overwriteExisting,
+                                         const QVariantList& satelliteIndices) {
     QVariantMap immediate;
     immediate[QStringLiteral("error")] = QString();
     immediate[QStringLiteral("cancelled")] = false;
@@ -642,13 +812,48 @@ void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
     m_lyngsatDownloadFailed = 0;
     m_lyngsatPageFailures = 0;
 
-    // Group the document's channels by first letter/digit and TV/radio so only
-    // the LyngSat index pages that can actually contain a match are fetched.
+    QSet<qlonglong> selectedSatIndexes;
+    for (const QVariant& value : satelliteIndices) {
+        bool ok = false;
+        const qlonglong index = value.toLongLong(&ok);
+        if (ok) selectedSatIndexes.insert(index);
+    }
+    const bool filterBySatellite = !satelliteIndices.isEmpty();
+
+    // Group the document's channels by first letter/digit and TV/radio.  The
+    // numeric index pages (1.html .. 9.html) are always included for the
+    // selected channel types because LyngSat keeps digit-led names there.
     QHash<QString, LyngsatPageTask> pageMap;
+    auto ensurePage = [&](bool radio, const QString& pageKey) -> LyngsatPageTask& {
+        const QString key = QStringLiteral("%1:%2")
+            .arg(radio ? QLatin1Char('r') : QLatin1Char('t'), pageKey);
+        LyngsatPageTask& task = pageMap[key];
+        if (task.url.isEmpty()) {
+            task.radio = radio;
+            task.url = QStringLiteral("https://www.lyngsat.com/logo/%1/%2.html")
+                .arg(radio ? QStringLiteral("radiochannel") : QStringLiteral("tvchannel"),
+                     pageKey);
+        }
+        return task;
+    };
+    if (includeTv) {
+        for (int digit = 1; digit <= 9; ++digit)
+            ensurePage(false, QString::number(digit));
+    }
+    if (includeRadio) {
+        for (int digit = 1; digit <= 9; ++digit)
+            ensurePage(true, QString::number(digit));
+    }
+
     for (const JObjectPtr& channel : state->doc->channels) {
         if (!channel) continue;
         const bool radio = channel->string(QStringLiteral("TVType")) == RADIO;
         if (radio ? !includeRadio : !includeTv) continue;
+        if (filterBySatellite) {
+            const JObjectPtr tp = state->doc->tpForChannel(channel);
+            if (!tp || !selectedSatIndexes.contains(tp->integer(QStringLiteral("SatIndex"), -1)))
+                continue;
+        }
         const QString name = channel->string(QStringLiteral("Name")).trimmed();
         if (name.isEmpty()) continue;
         ++m_lyngsatCandidates;
@@ -661,18 +866,26 @@ void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
             ++m_lyngsatNoMatch;
             continue;
         }
-
-        const QString key = QStringLiteral("%1:%2")
-            .arg(radio ? QLatin1Char('r') : QLatin1Char('t'))
-            .arg(first);
-        LyngsatPageTask& task = pageMap[key];
-        if (task.url.isEmpty()) {
-            task.radio = radio;
-            task.url = QStringLiteral("https://www.lyngsat.com/logo/%1/%2.html")
-                .arg(radio ? QStringLiteral("radiochannel") : QStringLiteral("tvchannel"),
-                     QString(first).toUpper());
+        QString pageKey;
+        const ushort code = first.unicode();
+        if (code >= '1' && code <= '9') {
+            pageKey = QString(first);
+        } else if (code >= 'A' && code <= 'Z') {
+            pageKey = QString(first);
+        } else {
+            // LyngSat has no 0.html entries and no non-ASCII index pages.
+            ++m_lyngsatNoMatch;
+            continue;
         }
-        task.channels.append(channel);
+        ensurePage(radio, pageKey).channels.append(channel);
+    }
+
+    bool hasMappedChannels = false;
+    for (auto it = pageMap.constBegin(); it != pageMap.constEnd(); ++it) {
+        if (!it.value().channels.isEmpty()) {
+            hasMappedChannels = true;
+            break;
+        }
     }
     for (auto it = pageMap.constBegin(); it != pageMap.constEnd(); ++it)
         m_lyngsatPages.append(it.value());
@@ -683,9 +896,10 @@ void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
               });
     m_lyngsatResult[QStringLiteral("candidates")] = m_lyngsatCandidates;
 
-    if (m_lyngsatPages.isEmpty()) {
-        immediate[QStringLiteral("error")] =
-            tr("No TV or radio channel names could be mapped to a LyngSat index page.");
+    if (m_lyngsatCandidates == 0 || !hasMappedChannels) {
+        immediate[QStringLiteral("error")] = m_lyngsatCandidates == 0
+            ? tr("No TV or radio channels match the selected filters.")
+            : tr("No TV or radio channel names could be mapped to a LyngSat index page.");
         immediate[QStringLiteral("candidates")] = m_lyngsatCandidates;
         immediate[QStringLiteral("noMatch")] = m_lyngsatNoMatch;
         m_lyngsatRunning = false;
@@ -904,7 +1118,10 @@ void QmlController::lyngsatFinish(const QString& error) {
     m_lyngsatResult[QStringLiteral("noMatch")] = m_lyngsatNoMatch;
     m_lyngsatResult[QStringLiteral("downloadFailed")] = m_lyngsatDownloadFailed;
     m_lyngsatResult[QStringLiteral("pageFailures")] = m_lyngsatPageFailures;
-    if (m_lyngsatCreated > 0) rebuildPiconIndex();
+    if (m_lyngsatCreated > 0) {
+        rebuildPiconIndex();
+        emit piconFolderChanged();
+    }
     emit lyngsatFinished(m_lyngsatResult);
     m_lyngsatPages.clear();
     m_lyngsatItems.clear();
@@ -1369,6 +1586,21 @@ QVariantMap QmlController::stats() {
     out["transponders"] = c->doc->tps.size();
     out["favourites"] = c->doc->favs.size();
     out["satellites"] = c->doc->sats.size();
+
+    int piconCount = 0;
+    if (!m_piconFolder.isEmpty()) {
+        const QDir root(m_piconFolder);
+        if (root.exists()) {
+            QDirIterator piconFiles(root.absolutePath(), QDir::Files | QDir::NoDotAndDotDot,
+                                    QDirIterator::Subdirectories);
+            while (piconFiles.hasNext()) {
+                const QFileInfo info(piconFiles.next());
+                if (isPiconImageFile(info)) ++piconCount;
+            }
+        }
+    }
+    out["picons"] = piconCount;
+
     out["t2miChannels"] = t2miChannels;
     out["t2miTransponders"] = t2miTps.size();
     out["multistreamTransponders"] = msTps.size();
