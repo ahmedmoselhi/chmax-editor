@@ -338,6 +338,62 @@ ApplicationWindow {
         return out
     }
 
+    // Help text for edit-dialog parameters, based on the CHMax technical
+    // documentation: meaning, common values and what each value means.
+    function fieldHelpFor(key) {
+        var h = {
+            "Ver": "File structure version.\nCommon value: 1",
+            "Sat": "Total satellites (\"sat\" records) registered\nin the file. Maintained automatically.",
+            "TP": "Total transponders (\"tp\" records) registered\nin the file. Maintained automatically.",
+            "ChTV": "Total TV channels registered in the file.\nMaintained automatically.",
+            "CHRadio": "Total radio channels registered in the file.\nMaintained automatically.",
+            "FAV": "Total favourite groups registered in the file.\nMaintained automatically.",
+            "Type": "Record type, managed by the editor:\nindex, sat, tp, ch or fav.",
+            "Index": "Sequential ID of this record.\nSatellite: 0-65 · Transponder: 0-1561\nFavourite: 0-15 · Channel: sequential per type\n(TV and Radio counted separately), from 0.",
+            "Name": "Display name as shown on the receiver.\nExamples: \"beIN Sports\", \"Nilesat\".",
+            "TVChs": "Array of TV channel Index values in this\nfavourite group, in display order.",
+            "RadioChs": "Array of radio channel Index values in\nthis favourite group, in display order.",
+            "Angle": "Orbital position x 10, as numeric text \"0\"-\"3600\":\n0-1800 = East (130 = 13.0°E),\n1801-3600 = West via (3600 - Angle) / 10\n(3530 = 7.0°W).",
+            "Band": "LNB frequency band:\n\"KU\" = Ku-band · \"C\" = C-band",
+            "SatIndex": "Index of the satellite this transponder\nbelongs to (0-65), e.g. 3 = Nilesat.",
+            "Freq": "Transponder frequency in MHz (numeric text).\nExamples: \"10729\" (Ku) or \"3793\" (C).",
+            "SR": "Symbol rate in Ksps (numeric text).\nExamples: \"27500\" or \"30000\".",
+            "Pol": "Polarization: \"H\" = horizontal,\n\"V\" = vertical (\"L\"/\"R\" circular where used).",
+            "FEC": "Forward Error Correction ratio.\nCommon: \"auto\", \"1/2\", \"2/3\", \"3/4\", \"5/6\", \"7/8\".",
+            "plsNumber": "Physical Layer Scrambling (PLS) code.\nDefault: 262142 (no scrambling).\nMultistream examples: 133315, 262140.",
+            "msTp": "Multistream mode:\n0 = off\n1 = PLS only - single stream with a PLS code\n    (e.g. 133315, msIsid stays 0)\n2 = full Multistream (PLS + ISID) - several\n    streams on one transponder, select yours\n    with msIsid (e.g. 171, 173, 174)",
+            "msIsid": "Input Stream ID: 0 (none) or 1-255 identifying\nthis stream inside a Multistream (msTp = 2)\ntransponder.",
+            "tsnTp": "Transport Stream Number of the alternative\ntransmission system (TSN). Default: 0.",
+            "tsnId": "Transport Stream identifier (TSN) of this\ntransponder. Default: 0.",
+            "TVType": "Channel type: \"TV\" (television)\nor \"Radio\" (radio service).",
+            "TPIndex": "Index of the transponder (0-1561) this\nchannel is broadcast on.",
+            "SID": "Service ID (numeric text) identifying the\nchannel inside its transponder.",
+            "Provider": "Provider / bouquet owning the channel.\nExamples: \"beIN\", \"Nilesat\". May be empty.",
+            "VideoPID": "Video packet PID.\n8191 (0x1FFF) = no video (radio channels).",
+            "PcrPID": "PCR (Program Clock Reference) PID -\nsynchronises the audio and video.",
+            "PmtPID": "PMT (Program Map Table) PID -\nthe channel's program table.",
+            "TTXPID": "Teletext PID.\n8191 = no teletext service.",
+            "VideoType": "Video compression:\n\"MPEG1\" (radio default) · \"MPEG2\" (SD)\n\"H264\" (HD/SD) · \"H265\" (HD/4K HEVC)",
+            "CA": "Conditional-access bitmask:\n0 = open (free), > 0 = encrypted.\nCommon values: 1, 2, 8, 15, 64, 72, 512,\n2058, 32768.\nAbertis T2-MI: 0 or 2 (encryption is on the\npayload carrier, not on the channel itself).",
+            "Lock": "Parental lock:\n0 = unlocked · 1 = locked (PIN required).",
+            "Skip": "0 = normal channel,\n1 = skipped when zapping up/down.",
+            "Hide": "0 = visible in the channel list,\n1 = hidden from the list.",
+            "t2miPg": "T2-MI mode:\n0 = off\n1 = Standard (MPEG-TS): payload PID is usually\n    4096/4097 and channel data is direct\n2 = Advanced (GSE): an extra GSE/T2-MI\n    de-encapsulation layer is needed first\n    (e.g. Abertis on Hispasat 30W)",
+            "t2miPlpId": "Physical Layer Pipe (PLP) ID of the\nT2-MI stream. Usually 0, or 1...",
+            "t2miPayloadPid": "PID of the data packets carrying the T2-MI\nsignal: 0, 801 or 8191, or a payload PID such\nas 4096. Abertis groups use e.g. 2060,\n301/302, 801/802, 8001-8009.",
+            "Audio": "Audio tracks: list of {PID, Type, Lang,\nDolbyAC3} objects.\nType: \"MPEG1\", \"MPEG2\", \"AC3\", \"AC3P\", \"AAC\",\n\"AACP\" · Lang: \"ara\", \"eng\", \"Undef\", ...\nDolbyAC3: 0 = no · 1 = Dolby supported.",
+            "Sub": "Subtitle tracks: list of {PID, Type, Lang,\nCompPageID, AnciPageID} objects.\nType: 1 = teletext subtitles;\n16, 18, 20, 32, 34, 36 = DVB subtitle types.",
+            "CaSystemIdList": "Reserved extra field. Default: null.",
+            "PvtPID": "Reserved extra field. Default: null.",
+            "data_pid": "Reserved extra field. Default: null.",
+            "sattv": "Reserved extra field. Default: null.",
+            "dataPidSid": "Reserved extra field. Default: null.",
+            "Service type": "Service type flag used when adding a channel:\n1 = TV service · 2 = radio service.\nStored in the file as TVType \"TV\"/\"Radio\".",
+            "t2miApplyAll": "Apply the same T2-MI values to every channel\non this transponder instead of only the\nselected channel."
+        }
+        return h[key] || ""
+    }
+
     function openEdit() {
         var row = firstSelectedRow()
         if (row < 0) return
@@ -2997,7 +3053,10 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: s(10)
                                 property string k: modelData
-                                Label {
+                                Label { HoverHandler { id: paramHover1 }
+                                    ToolTip.text: root.fieldHelpFor(k)
+                                    ToolTip.visible: paramHover1.hovered && root.fieldHelpFor(k).length > 0
+                                    ToolTip.delay: 400
                                     text: k
                                     color: root.cMuted
                                     Layout.preferredWidth: s(168)
@@ -3005,7 +3064,10 @@ ApplicationWindow {
                                     font.bold: ["Freq","SR","Pol","FEC","plsNumber","msTp","msIsid","tsnTp","tsnId","t2miPg","t2miPlpId","t2miPayloadPid","Name"].indexOf(k) !== -1
                                     elide: Text.ElideRight
                                 }
-                                AppField {
+                                AppField { HoverHandler { id: paramHover2 }
+                                    ToolTip.text: root.fieldHelpFor(k)
+                                    ToolTip.visible: paramHover2.hovered && root.fieldHelpFor(k).length > 0
+                                    ToolTip.delay: 400
                                     Layout.fillWidth: true
                                     text: String((root.editObj || {})[k] ?? "")
                                     onTextEdited: { var o = Object.assign({}, root.editObj); o[k] = text; root.editObj = o }
@@ -3033,12 +3095,13 @@ ApplicationWindow {
         onAccepted: { controller.addSatellite() }
         contentItem: GridLayout {
             columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: satDialog.name; onTextEdited: satDialog.name = text }
-            Label { text: "Orbital angle"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: satDialog.angle; onTextEdited: satDialog.angle = text }
-            Label { text: "Band"; color: root.cMuted; font.pixelSize: s(11) }
-            AppCombo {
+            Label { HoverHandler { id: paramHover3 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover3.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover4 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover4.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: satDialog.name; onTextEdited: satDialog.name = text }
+            Label { HoverHandler { id: paramHover5 } ToolTip.text: root.fieldHelpFor("Angle"); ToolTip.visible: paramHover5.hovered && root.fieldHelpFor("Angle").length > 0; ToolTip.delay: 400; text: "Orbital angle"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover6 } ToolTip.text: root.fieldHelpFor("Angle"); ToolTip.visible: paramHover6.hovered && root.fieldHelpFor("Angle").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: satDialog.angle; onTextEdited: satDialog.angle = text }
+            Label { HoverHandler { id: paramHover7 } ToolTip.text: root.fieldHelpFor("Band"); ToolTip.visible: paramHover7.hovered && root.fieldHelpFor("Band").length > 0; ToolTip.delay: 400; text: "Band"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo { HoverHandler { id: paramHover8 }
+                ToolTip.text: root.fieldHelpFor("Band"); ToolTip.visible: paramHover8.hovered && root.fieldHelpFor("Band").length > 0; ToolTip.delay: 400
                 Layout.fillWidth: true
                 model: ["KU", "C", "Ka", "unknown"]
                 editable: true
@@ -3081,8 +3144,9 @@ ApplicationWindow {
         onAccepted: controller.addTransponder()
         contentItem: GridLayout {
             columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Satellite"; color: root.cMuted; font.pixelSize: s(11) }
-            AppCombo {
+            Label { HoverHandler { id: paramHover9 } ToolTip.text: root.fieldHelpFor("SatIndex"); ToolTip.visible: paramHover9.hovered && root.fieldHelpFor("SatIndex").length > 0; ToolTip.delay: 400; text: "Satellite"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo { HoverHandler { id: paramHover10 }
+                ToolTip.text: root.fieldHelpFor("SatIndex"); ToolTip.visible: paramHover10.hovered && root.fieldHelpFor("SatIndex").length > 0; ToolTip.delay: 400
                 Layout.fillWidth: true
                 model: tpDialog.satModel.map(function (sat) { return "#" + sat.index + " - " + sat.name })
                 currentIndex: {
@@ -3092,19 +3156,20 @@ ApplicationWindow {
                 }
                 onActivated: if (tpDialog.satModel[currentIndex]) tpDialog.satIndex = tpDialog.satModel[currentIndex].index
             }
-            Label { text: "Frequency"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: tpDialog.freq; onTextEdited: tpDialog.freq = text }
-            Label { text: "Symbol rate"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: tpDialog.sr; onTextEdited: tpDialog.sr = text }
-            Label { text: "Polarization"; color: root.cMuted; font.pixelSize: s(11) }
-            AppCombo {
+            Label { HoverHandler { id: paramHover11 } ToolTip.text: root.fieldHelpFor("Freq"); ToolTip.visible: paramHover11.hovered && root.fieldHelpFor("Freq").length > 0; ToolTip.delay: 400; text: "Frequency"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover12 } ToolTip.text: root.fieldHelpFor("Freq"); ToolTip.visible: paramHover12.hovered && root.fieldHelpFor("Freq").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: tpDialog.freq; onTextEdited: tpDialog.freq = text }
+            Label { HoverHandler { id: paramHover13 } ToolTip.text: root.fieldHelpFor("SR"); ToolTip.visible: paramHover13.hovered && root.fieldHelpFor("SR").length > 0; ToolTip.delay: 400; text: "Symbol rate"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover14 } ToolTip.text: root.fieldHelpFor("SR"); ToolTip.visible: paramHover14.hovered && root.fieldHelpFor("SR").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: tpDialog.sr; onTextEdited: tpDialog.sr = text }
+            Label { HoverHandler { id: paramHover15 } ToolTip.text: root.fieldHelpFor("Pol"); ToolTip.visible: paramHover15.hovered && root.fieldHelpFor("Pol").length > 0; ToolTip.delay: 400; text: "Polarization"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo { HoverHandler { id: paramHover16 }
+                ToolTip.text: root.fieldHelpFor("Pol"); ToolTip.visible: paramHover16.hovered && root.fieldHelpFor("Pol").length > 0; ToolTip.delay: 400
                 Layout.fillWidth: true
                 model: ["H", "V", "L", "R"]
                 currentIndex: Math.max(0, model.indexOf(tpDialog.pol))
                 onActivated: tpDialog.pol = currentText
             }
-            Label { text: "FEC"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: tpDialog.fec; onTextEdited: tpDialog.fec = text }
+            Label { HoverHandler { id: paramHover17 } ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover17.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400; text: "FEC"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover18 } ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover18.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: tpDialog.fec; onTextEdited: tpDialog.fec = text }
         }
     }
 
@@ -3132,8 +3197,9 @@ ApplicationWindow {
         onAccepted: controller.addChannel()
         contentItem: GridLayout {
             columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-            Label { text: "Transponder"; color: root.cMuted; font.pixelSize: s(11) }
-            AppCombo {
+            Label { HoverHandler { id: paramHover19 } ToolTip.text: root.fieldHelpFor("TPIndex"); ToolTip.visible: paramHover19.hovered && root.fieldHelpFor("TPIndex").length > 0; ToolTip.delay: 400; text: "Transponder"; color: root.cMuted; font.pixelSize: s(11) }
+            AppCombo { HoverHandler { id: paramHover20 }
+                ToolTip.text: root.fieldHelpFor("TPIndex"); ToolTip.visible: paramHover20.hovered && root.fieldHelpFor("TPIndex").length > 0; ToolTip.delay: 400
                 Layout.fillWidth: true
                 model: chDialog.tpModel.map(function (tp) { return "#" + tp.index + " - " + tp.label })
                 currentIndex: {
@@ -3143,14 +3209,14 @@ ApplicationWindow {
                 }
                 onActivated: if (chDialog.tpModel[currentIndex]) chDialog.tpIndex = chDialog.tpModel[currentIndex].index
             }
-            Label { text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: chDialog.name; onTextEdited: chDialog.name = text }
-            Label { text: "Service type"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: chDialog.serviceType; onTextEdited: chDialog.serviceType = text }
-            Label { text: "SID"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: chDialog.sid; onTextEdited: chDialog.sid = text }
-            Label { text: "PMT PID"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { Layout.fillWidth: true; text: chDialog.pmt; onTextEdited: chDialog.pmt = text }
+            Label { HoverHandler { id: paramHover21 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover21.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover22 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover22.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.name; onTextEdited: chDialog.name = text }
+            Label { HoverHandler { id: paramHover23 } ToolTip.text: root.fieldHelpFor("Service type"); ToolTip.visible: paramHover23.hovered && root.fieldHelpFor("Service type").length > 0; ToolTip.delay: 400; text: "Service type"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover24 } ToolTip.text: root.fieldHelpFor("Service type"); ToolTip.visible: paramHover24.hovered && root.fieldHelpFor("Service type").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.serviceType; onTextEdited: chDialog.serviceType = text }
+            Label { HoverHandler { id: paramHover25 } ToolTip.text: root.fieldHelpFor("SID"); ToolTip.visible: paramHover25.hovered && root.fieldHelpFor("SID").length > 0; ToolTip.delay: 400; text: "SID"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover26 } ToolTip.text: root.fieldHelpFor("SID"); ToolTip.visible: paramHover26.hovered && root.fieldHelpFor("SID").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.sid; onTextEdited: chDialog.sid = text }
+            Label { HoverHandler { id: paramHover27 } ToolTip.text: root.fieldHelpFor("PmtPID"); ToolTip.visible: paramHover27.hovered && root.fieldHelpFor("PmtPID").length > 0; ToolTip.delay: 400; text: "PMT PID"; color: root.cMuted; font.pixelSize: s(11) }
+            AppField { HoverHandler { id: paramHover28 } ToolTip.text: root.fieldHelpFor("PmtPID"); ToolTip.visible: paramHover28.hovered && root.fieldHelpFor("PmtPID").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.pmt; onTextEdited: chDialog.pmt = text }
         }
     }
 
@@ -3175,16 +3241,16 @@ ApplicationWindow {
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-                Label { text: "PLS number"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: msDialog.pls; onTextEdited: msDialog.pls = text }
-                Label { text: "MS TP"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: msDialog.msTp; onTextEdited: msDialog.msTp = text }
-                Label { text: "MS ISID"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: msDialog.msIsid; onTextEdited: msDialog.msIsid = text }
-                Label { text: "TSN TP"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: msDialog.tsnTp; onTextEdited: msDialog.tsnTp = text }
-                Label { text: "TSN ID"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: msDialog.tsnId; onTextEdited: msDialog.tsnId = text }
+                Label { HoverHandler { id: paramHover29 } ToolTip.text: root.fieldHelpFor("plsNumber"); ToolTip.visible: paramHover29.hovered && root.fieldHelpFor("plsNumber").length > 0; ToolTip.delay: 400; text: "PLS number"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover30 } ToolTip.text: root.fieldHelpFor("plsNumber"); ToolTip.visible: paramHover30.hovered && root.fieldHelpFor("plsNumber").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.pls; onTextEdited: msDialog.pls = text }
+                Label { HoverHandler { id: paramHover31 } ToolTip.text: root.fieldHelpFor("msTp"); ToolTip.visible: paramHover31.hovered && root.fieldHelpFor("msTp").length > 0; ToolTip.delay: 400; text: "MS TP"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover32 } ToolTip.text: root.fieldHelpFor("msTp"); ToolTip.visible: paramHover32.hovered && root.fieldHelpFor("msTp").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.msTp; onTextEdited: msDialog.msTp = text }
+                Label { HoverHandler { id: paramHover33 } ToolTip.text: root.fieldHelpFor("msIsid"); ToolTip.visible: paramHover33.hovered && root.fieldHelpFor("msIsid").length > 0; ToolTip.delay: 400; text: "MS ISID"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover34 } ToolTip.text: root.fieldHelpFor("msIsid"); ToolTip.visible: paramHover34.hovered && root.fieldHelpFor("msIsid").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.msIsid; onTextEdited: msDialog.msIsid = text }
+                Label { HoverHandler { id: paramHover35 } ToolTip.text: root.fieldHelpFor("tsnTp"); ToolTip.visible: paramHover35.hovered && root.fieldHelpFor("tsnTp").length > 0; ToolTip.delay: 400; text: "TSN TP"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover36 } ToolTip.text: root.fieldHelpFor("tsnTp"); ToolTip.visible: paramHover36.hovered && root.fieldHelpFor("tsnTp").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.tsnTp; onTextEdited: msDialog.tsnTp = text }
+                Label { HoverHandler { id: paramHover37 } ToolTip.text: root.fieldHelpFor("tsnId"); ToolTip.visible: paramHover37.hovered && root.fieldHelpFor("tsnId").length > 0; ToolTip.delay: 400; text: "TSN ID"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover38 } ToolTip.text: root.fieldHelpFor("tsnId"); ToolTip.visible: paramHover38.hovered && root.fieldHelpFor("tsnId").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.tsnId; onTextEdited: msDialog.tsnId = text }
             }
             Label {
                 Layout.fillWidth: true
@@ -3233,16 +3299,19 @@ ApplicationWindow {
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2; columnSpacing: s(12); rowSpacing: s(10)
-                Label { text: "Enable T2-MI"; color: root.cMuted; font.pixelSize: s(11) }
-                CheckBox { checked: t2miDialog.enable; onToggled: t2miDialog.enable = checked }
-                Label { text: "PG (program)"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: t2miDialog.pg; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pg = text }
-                Label { text: "PLP"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: t2miDialog.plp; enabled: t2miDialog.enable; onTextEdited: t2miDialog.plp = text }
-                Label { text: "Payload PID"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { Layout.fillWidth: true; text: t2miDialog.pid; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pid = text }
+                Label { HoverHandler { id: paramHover39 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover39.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; text: "Enable T2-MI"; color: root.cMuted; font.pixelSize: s(11) }
+                CheckBox { HoverHandler { id: paramHover40 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover40.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; checked: t2miDialog.enable; onToggled: t2miDialog.enable = checked }
+                Label { HoverHandler { id: paramHover41 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover41.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; text: "PG (program)"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover42 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover42.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: t2miDialog.pg; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pg = text }
+                Label { HoverHandler { id: paramHover43 } ToolTip.text: root.fieldHelpFor("t2miPlpId"); ToolTip.visible: paramHover43.hovered && root.fieldHelpFor("t2miPlpId").length > 0; ToolTip.delay: 400; text: "PLP"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover44 } ToolTip.text: root.fieldHelpFor("t2miPlpId"); ToolTip.visible: paramHover44.hovered && root.fieldHelpFor("t2miPlpId").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: t2miDialog.plp; enabled: t2miDialog.enable; onTextEdited: t2miDialog.plp = text }
+                Label { HoverHandler { id: paramHover45 } ToolTip.text: root.fieldHelpFor("t2miPayloadPid"); ToolTip.visible: paramHover45.hovered && root.fieldHelpFor("t2miPayloadPid").length > 0; ToolTip.delay: 400; text: "Payload PID"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField { HoverHandler { id: paramHover46 } ToolTip.text: root.fieldHelpFor("t2miPayloadPid"); ToolTip.visible: paramHover46.hovered && root.fieldHelpFor("t2miPayloadPid").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: t2miDialog.pid; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pid = text }
             }
-            CheckBox {
+            CheckBox { HoverHandler { id: paramHover47 }
+                ToolTip.text: root.fieldHelpFor("t2miApplyAll")
+                ToolTip.visible: paramHover47.hovered && root.fieldHelpFor("t2miApplyAll").length > 0
+                ToolTip.delay: 400
                 text: "Apply to every channel on this transponder"
                 checked: t2miDialog.applyAll
                 enabled: controller.mode === 0
