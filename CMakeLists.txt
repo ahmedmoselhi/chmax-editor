@@ -70,6 +70,6 @@ install(FILES
 )
 
 install(FILES
-    chmax-editor.desktop
+    com.github.ahmedmoselhi.CHMaxEditor.desktop
     DESTINATION share/applications
 )

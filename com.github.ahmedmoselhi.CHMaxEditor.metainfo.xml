@@ -15,5 +15,5 @@
   <url type="homepage">https://github.com/ahmedmoselhi/chmax-editor</url>
   <developer id="com.github.ahmedmoselhi"><name>Ahmed Moselhi</name></developer>
   <content_rating type="oars-1.1"/>
-  <launchable type="desktop-id">chmax-editor.desktop</launchable>
+  <launchable type="desktop-id">com.github.ahmedmoselhi.CHMaxEditor.desktop</launchable>
 </component>

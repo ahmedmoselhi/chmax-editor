@@ -25,7 +25,7 @@ Requirements:
 - Build with `cd cpp && ./build_qml.sh` (produces `cpp/build/chmax-editor-qml`
   and `cpp/build/core_test`).
 
-Optional desktop integration: copy `chmax-editor.desktop` to
+Optional desktop integration: copy `com.github.ahmedmoselhi.CHMaxEditor.desktop` to
 `~/.local/share/applications/` (the `Exec=` path points at this folder).
 
 ## Features
