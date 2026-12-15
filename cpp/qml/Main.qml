@@ -771,6 +771,51 @@ ApplicationWindow {
         modal: true
         anchors.centerIn: Overlay.overlay
         padding: s(18)
+        property bool resizable: true
+        property int preferredWidth: 560
+        property int minDialogWidth: s(480)
+        property int minDialogHeight: s(200)
+        property point resizePressPoint
+        property real resizePressWidth: 0
+        property real resizePressHeight: 0
+        function beginDialogResize(overlayPoint) {
+            resizePressPoint = overlayPoint
+            resizePressWidth = width
+            resizePressHeight = height
+            var topLeft = appDialogBg.mapToItem(Overlay.overlay, 0, 0)
+            anchors.centerIn = null
+            x = topLeft.x
+            y = topLeft.y
+        }
+        function updateDialogResize(overlayPoint) {
+            var maxWidth = Math.max(minDialogWidth,
+                                    Overlay.overlay.width - x - s(8))
+            var maxHeight = Math.max(minDialogHeight,
+                                     Overlay.overlay.height - y - s(8))
+            width = Math.max(minDialogWidth,
+                Math.min(maxWidth, resizePressWidth + overlayPoint.x - resizePressPoint.x))
+            height = Math.max(minDialogHeight,
+                Math.min(maxHeight, resizePressHeight + overlayPoint.y - resizePressPoint.y))
+        }
+        // Dialog widths are logical and scale with the UI, so labels and
+        // fields never outgrow the frame at high UI scale factors.
+        width: {
+            var available = Overlay.overlay
+                    ? Math.max(s(320), Overlay.overlay.width - s(32))
+                    : s(560)
+            return Math.min(available, Math.max(minDialogWidth, s(preferredWidth)))
+        }
+        onAboutToShow: {
+            anchors.centerIn = Overlay.overlay
+            if (Overlay.overlay) {
+                // A dialog resized on a larger window must still fit when
+                // reopened on a smaller one.
+                var maxWidth = Math.max(s(200), Overlay.overlay.width - s(16))
+                var maxHeight = Math.max(s(120), Overlay.overlay.height - s(16))
+                if (width > maxWidth) width = maxWidth
+                if (height > maxHeight) height = maxHeight
+            }
+        }
         palette.window: root.cPanel
         palette.windowText: root.cText
         palette.base: root.cPanelAlt
@@ -780,10 +825,55 @@ ApplicationWindow {
         palette.highlight: root.cAccent
         palette.highlightedText: "#ffffff"
         background: Rectangle {
+            id: appDialogBg
             radius: s(16)
             color: root.cPanel
             border.color: root.cBorder
             border.width: 1
+            clip: true
+            MouseArea {
+                id: dialogResizeGrip
+                objectName: "dialogResizeGrip"
+                visible: appDialog.resizable
+                width: s(24)
+                height: s(24)
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                hoverEnabled: true
+                cursorShape: Qt.SizeFDiagCursor
+                onContainsMouseChanged: resizeGripCanvas.requestPaint()
+                onPressed: function(mouse) {
+                    appDialog.beginDialogResize(
+                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    appDialog.updateDialogResize(
+                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+                }
+                Canvas {
+                    id: resizeGripCanvas
+                    anchors.fill: parent
+                    enabled: false
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.strokeStyle = dialogResizeGrip.containsMouse
+                                ? root.cAccent : root.cMuted
+                        ctx.lineWidth = Math.max(1, root.s(1))
+                        // Keep the lines inside the bottom padding strip so
+                        // footer buttons can never cover the whole grip.
+                        for (var i = 0; i < 3; ++i) {
+                            var offset = root.s(4) + i * root.s(3)
+                            ctx.beginPath()
+                            ctx.moveTo(width - offset, height - root.s(2))
+                            ctx.lineTo(width - root.s(2), height - offset)
+                            ctx.stroke()
+                        }
+                    }
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                }
+            }
         }
         header: Item {
             implicitHeight: s(48)
@@ -815,7 +905,7 @@ ApplicationWindow {
             implicitHeight: s(56)
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
             Row {
-                anchors.right: parent.right; anchors.rightMargin: s(2); anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right; anchors.rightMargin: s(18); anchors.verticalCenter: parent.verticalCenter
                 spacing: s(8)
                 DialogActionButton {
                     visible: (appDialog.standardButtons & Dialog.Cancel) === Dialog.Cancel
@@ -2473,10 +2563,12 @@ ApplicationWindow {
     // ── Dialogs ───────────────────────────────────────────────────────
     AppDialog {
         id: validateDialog
+        objectName: "validateDialog"
         property string text: ""
         title: "Validation"
         standardButtons: Dialog.Ok
-        width: Math.min(root.width * 0.68, 760)
+        preferredWidth: 760
+        minDialogHeight: s(280)
         contentItem: ScrollView {
             implicitHeight: s(340)
             clip: true
@@ -2493,10 +2585,11 @@ ApplicationWindow {
 
     AppDialog {
         id: piconConversionDialog
+        objectName: "piconConversionDialog"
         property string text: ""
         title: "Picon filename conversion"
         standardButtons: Dialog.Ok
-        width: Math.min(root.width * 0.58, 620)
+        preferredWidth: 620
         contentItem: Label {
             text: piconConversionDialog.text
             color: root.cText
@@ -2507,9 +2600,12 @@ ApplicationWindow {
 
     AppDialog {
         id: lyngsatDialog
+        objectName: "lyngsatDialog"
         title: "Download picons from LyngSat"
         standardButtons: Dialog.NoButton
-        width: Math.min(root.width * 0.62, 680)
+        preferredWidth: 780
+        minDialogWidth: s(620)
+        minDialogHeight: s(320)
         closePolicy: running ? Popup.NoAutoClose
                              : Popup.CloseOnEscape | Popup.CloseOnPressOutside
         property bool running: false
@@ -2544,11 +2640,12 @@ ApplicationWindow {
                       ? "Load a channel list first."
                       : "Choose a picons folder first."
             }
-            RowLayout {
-                spacing: s(18)
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: s(2)
                 CheckBox { id: lyngsatTv; text: "TV channels"; checked: true; enabled: !lyngsatDialog.running }
                 CheckBox { id: lyngsatRadio; text: "Radio channels"; checked: true; enabled: !lyngsatDialog.running }
-                CheckBox { id: lyngsatOverwrite; text: "Overwrite existing"; checked: false; enabled: !lyngsatDialog.running }
+                CheckBox { id: lyngsatOverwrite; text: "Overwrite existing picons"; checked: false; enabled: !lyngsatDialog.running }
             }
             ProgressBar {
                 Layout.fillWidth: true
@@ -2567,6 +2664,8 @@ ApplicationWindow {
             }
             ScrollView {
                 Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: s(80)
                 implicitHeight: s(140)
                 visible: lyngsatDialog.resultText.length > 0
                 clip: true
@@ -2584,7 +2683,7 @@ ApplicationWindow {
             implicitHeight: s(56)
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
             Row {
-                anchors.right: parent.right; anchors.rightMargin: s(2); anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right; anchors.rightMargin: s(18); anchors.verticalCenter: parent.verticalCenter
                 spacing: s(8)
                 DialogActionButton {
                     text: lyngsatDialog.running ? "Cancel" : "Close"
@@ -2618,8 +2717,11 @@ ApplicationWindow {
 
     AppDialog {
         id: editDialog
+        objectName: "editDialog"
         standardButtons: Dialog.Ok | Dialog.Cancel
-        width: Math.min(root.width * 0.74, 980)
+        preferredWidth: 1100
+        minDialogWidth: s(780)
+        minDialogHeight: s(420)
         title: controller.mode === 0 ? "Edit Channel" : controller.mode === 1 ? "Edit Transponder" : "Edit Favourite"
         onAccepted: root.applyEdit()
         property var editKeys: []
@@ -2639,13 +2741,16 @@ ApplicationWindow {
             Loader {
                 id: editLoader
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 active: false
                 sourceComponent: ScrollView {
                     implicitWidth: Math.min(root.width * 0.68, 920)
                     implicitHeight: Math.min(root.height * 0.7, 620)
                     clip: true
-                    contentWidth: availableWidth
+                    contentWidth: Math.max(availableWidth, editGrid.implicitWidth + s(20))
+                    ScrollBar.horizontal.policy: ScrollBar.AsNeeded
                     GridLayout {
+                        id: editGrid
                         width: Math.max(parent.width - s(20), s(600))
                         columns: 2
                         columnSpacing: s(16)
@@ -2679,13 +2784,15 @@ ApplicationWindow {
 
     AppDialog {
         id: satDialog
+        objectName: "satDialog"
         standardButtons: Dialog.Ok | Dialog.Cancel
         property bool isNew: true
         property string name: ""
         property string angle: ""
         property string band: "KU"
         title: isNew ? "Add Satellite" : "Edit Satellite"
-        width: Math.min(root.width * 0.5, 580)
+        preferredWidth: 640
+        minDialogHeight: s(320)
         function openNew() { isNew = true; name = ""; angle = ""; band = "KU"; open() }
         onAccepted: { controller.addSatellite() }
         contentItem: GridLayout {
@@ -2716,6 +2823,7 @@ ApplicationWindow {
 
     AppDialog {
         id: tpDialog
+        objectName: "tpDialog"
         standardButtons: Dialog.Ok | Dialog.Cancel
         property bool isNew: true
         property var satModel: []
@@ -2725,7 +2833,8 @@ ApplicationWindow {
         property string pol: "H"
         property string fec: "Auto"
         title: isNew ? "Add Transponder" : "Edit Transponder"
-        width: Math.min(root.width * 0.55, 660)
+        preferredWidth: 720
+        minDialogHeight: s(360)
         function openNew() {
             satModel = controller.satellites()
             isNew = true
@@ -2765,6 +2874,7 @@ ApplicationWindow {
 
     AppDialog {
         id: chDialog
+        objectName: "chDialog"
         standardButtons: Dialog.Ok | Dialog.Cancel
         property bool isNew: true
         property var tpModel: []
@@ -2774,7 +2884,8 @@ ApplicationWindow {
         property string sid: ""
         property string pmt: ""
         title: isNew ? "Add Channel" : "Edit Channel"
-        width: Math.min(root.width * 0.58, 700)
+        preferredWidth: 760
+        minDialogHeight: s(380)
         function openNew() {
             tpModel = controller.allTransponders()
             isNew = true
@@ -2809,6 +2920,7 @@ ApplicationWindow {
 
     AppDialog {
         id: msDialog
+        objectName: "msDialog"
         standardButtons: Dialog.Ok | Dialog.Cancel
         property int tpIndex: -1
         property string pls: "262142"
@@ -2817,7 +2929,8 @@ ApplicationWindow {
         property string tsnTp: "0"
         property string tsnId: "0"
         title: "Multistream Parameters — TP #" + tpIndex
-        width: Math.min(root.width * 0.52, 620)
+        preferredWidth: 700
+        minDialogHeight: s(420)
         onAccepted: controller.setMultistream(tpIndex,
             parseInt(pls || "0"), parseInt(msTp || "0"), parseInt(msIsid || "0"),
             parseInt(tsnTp || "0"), parseInt(tsnId || "0"))
@@ -2865,6 +2978,7 @@ ApplicationWindow {
 
     AppDialog {
         id: t2miDialog
+        objectName: "t2miDialog"
         standardButtons: Dialog.Ok | Dialog.Cancel
         property int tpIndex: -1
         property bool fromChannel: false
@@ -2874,7 +2988,8 @@ ApplicationWindow {
         property string plp: "0"
         property string pid: "4096"
         title: "T2-MI Parameters — TP #" + tpIndex
-        width: Math.min(root.width * 0.5, 580)
+        preferredWidth: 680
+        minDialogHeight: s(380)
         onAccepted: controller.setT2mi(tpIndex, parseInt(pg || "0"), parseInt(plp || "0"),
                                         parseInt(pid || "0"), enable, applyAll)
         contentItem: ColumnLayout {
