@@ -163,7 +163,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build dpkg-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev file qt6-base-dev qt6-declarative-dev
+          sudo apt-get install -y ninja-build dpkg-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev file qt6-base-dev qt6-declarative-dev qml6-module-qtquick-controls qml6-module-qtquick-layouts
 
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION=${{ env.APP_VERSION }}
       - run: cmake --build build
@@ -189,7 +189,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Ahmed Moselhi
-          Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6qml6t64 | libqt6qml6, libqt6quick6t64 | libqt6quick6, libqt6quicktemplates2-6t64 | libqt6quicktemplates2-6, libqt6quickcontrols2-6t64 | libqt6quickcontrols2-6, libqt6opengl6t64 | libqt6opengl6, libqt6waylandclient6t64 | libqt6waylandclient6, libqt6svg6t64 | libqt6svg6, qt6-gtk-platformtheme, qt6-image-formats-plugins, libgtk-3-0, libglib2.0-0
+          Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6qml6t64 | libqt6qml6, libqt6quick6t64 | libqt6quick6, libqt6quicktemplates2-6t64 | libqt6quicktemplates2-6, libqt6quickcontrols2-6t64 | libqt6quickcontrols2-6, libqt6opengl6t64 | libqt6opengl6, libqt6waylandclient6t64 | libqt6waylandclient6, libqt6svg6t64 | libqt6svg6, qt6-gtk-platformtheme, qt6-image-formats-plugins, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, libgtk-3-0, libglib2.0-0
           Description: CHMax channel list editor (uses the system Qt 6 runtime)
           EOF
           dpkg-deb --root-owner-group -b "$package_root" "/tmp/chmax-editor_${{ env.APP_VERSION }}_amd64.deb"
@@ -217,7 +217,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build rpm libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev file qt6-base-dev qt6-declarative-dev
+          sudo apt-get install -y ninja-build rpm libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libdbus-1-dev file qt6-base-dev qt6-declarative-dev qml6-module-qtquick-controls qml6-module-qtquick-layouts
 
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAPP_VERSION=${{ env.APP_VERSION }}
       - run: cmake --build build
