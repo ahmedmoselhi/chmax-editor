@@ -108,6 +108,26 @@ QString piconMappingKey(qlonglong orbitalPosition, qlonglong sid, bool radio) {
         .arg(orbitalPosition).arg(sid).arg(radio ? QStringLiteral("r") : QStringLiteral("t"));
 }
 
+// CHMax / Forever receiver picons use the form:
+// <satellite angle decimal>_<transponder frequency decimal>_<SID decimal>_mid.png
+// e.g. RTP1 on Hispasat 30.0 W uses 3300_12130_101_mid.png
+QString chmaxPiconStem(const JObjectPtr& channel, const ChlDocument* document) {
+    if (!channel || !document) return {};
+    const JObjectPtr tp = document->tpForChannel(channel);
+    if (!tp) return {};
+    const JObjectPtr sat = document->satByIndex.value(tp->integer("SatIndex", -1));
+    if (!sat) return {};
+
+    const qlonglong sid = receiverField(channel, {QStringLiteral("SID")});
+    const qlonglong frequency = receiverField(tp, {QStringLiteral("Freq")});
+    const qlonglong orbitalPosition = receiverField(sat, {QStringLiteral("Angle")});
+    if (sid < 0 || frequency < 0 || orbitalPosition < 0 || orbitalPosition > 3600) return {};
+
+    return QStringLiteral("%1_%2_%3_mid")
+        .arg(QString::number(orbitalPosition), QString::number(frequency),
+             QString::number(sid));
+}
+
 QString receiverPiconStem(const JObjectPtr& channel, const ChlDocument* document) {
     if (!channel || !document) return {};
     const JObjectPtr tp = document->tpForChannel(channel);
@@ -275,7 +295,8 @@ QUrl QmlController::piconUrl(int row) const {
     const JObjectPtr channel = state->model->objectAt(row);
     if (!channel) return {};
 
-    const QStringList stems{receiverPiconStem(channel, state->doc.get()),
+    const QStringList stems{chmaxPiconStem(channel, state->doc.get()),
+                            receiverPiconStem(channel, state->doc.get()),
                             enigma2PiconStem(channel, state->doc.get())};
     for (const QString& stem : stems) {
         if (stem.isEmpty()) continue;
@@ -405,7 +426,7 @@ QVariantMap QmlController::convertEnigma2Picons() {
             continue;
         }
 
-        const QString stem = receiverPiconStem(matches.first(), state->doc.get());
+        const QString stem = chmaxPiconStem(matches.first(), state->doc.get());
         if (stem.isEmpty()) {
             ++failed;
             continue;
