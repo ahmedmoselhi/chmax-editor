@@ -826,7 +826,7 @@ void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
     QHash<QString, LyngsatPageTask> pageMap;
     auto ensurePage = [&](bool radio, const QString& pageKey) -> LyngsatPageTask& {
         const QString key = QStringLiteral("%1:%2")
-            .arg(radio ? QLatin1Char('r') : QLatin1Char('t'), pageKey);
+            .arg(radio ? QStringLiteral("r") : QStringLiteral("t"), pageKey);
         LyngsatPageTask& task = pageMap[key];
         if (task.url.isEmpty()) {
             task.radio = radio;
