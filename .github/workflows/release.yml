@@ -222,8 +222,8 @@ jobs:
           export LD_LIBRARY_PATH="$APP_ROOT/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export QT_PLUGIN_PATH="$APP_ROOT/usr/plugins"
           export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_ROOT/usr/plugins/platforms"
-          export QML_IMPORT_PATH="$APP_ROOT/usr/qml"
-          export QML2_IMPORT_PATH="$APP_ROOT/usr/qml"
+          export QML_IMPORT_PATH="$APP_ROOT/usr/share/chmax-editor/qml:$APP_ROOT/usr/qml"
+          export QML2_IMPORT_PATH="$APP_ROOT/usr/share/chmax-editor/qml:$APP_ROOT/usr/qml"
           exec "$APP_ROOT/usr/bin/chmax-editor" "$@"
           EOF
           chmod 0755 "$package_root/usr/bin/chmax-editor"
@@ -329,8 +329,8 @@ jobs:
           export LD_LIBRARY_PATH="$APP_ROOT/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export QT_PLUGIN_PATH="$APP_ROOT/usr/plugins"
           export QT_QPA_PLATFORM_PLUGIN_PATH="$APP_ROOT/usr/plugins/platforms"
-          export QML_IMPORT_PATH="$APP_ROOT/usr/qml"
-          export QML2_IMPORT_PATH="$APP_ROOT/usr/qml"
+          export QML_IMPORT_PATH="$APP_ROOT/usr/share/chmax-editor/qml:$APP_ROOT/usr/qml"
+          export QML2_IMPORT_PATH="$APP_ROOT/usr/share/chmax-editor/qml:$APP_ROOT/usr/qml"
           exec "$APP_ROOT/usr/bin/chmax-editor" "$@"
           EOF
           chmod 0755 "$package_root/usr/bin/chmax-editor"
