@@ -6,11 +6,17 @@
 #include <QObject>
 #include <QTimer>
 #include <QAbstractItemModel>
+#include <QByteArray>
 #include <QHash>
+#include <QSet>
 #include <QStringList>
 #include <QUrl>
 #include <QVariant>
+#include <QVector>
 #include <memory>
+
+class QNetworkAccessManager;
+class QNetworkReply;
 
 class QmlController : public QObject {
     Q_OBJECT
@@ -132,6 +138,8 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE void choosePiconFolder();
     Q_INVOKABLE void clearPiconFolder();
     Q_INVOKABLE QVariantMap convertEnigma2Picons();
+    Q_INVOKABLE void startLyngsatDownload(bool includeTv, bool includeRadio, bool overwriteExisting);
+    Q_INVOKABLE void cancelLyngsatDownload();
     Q_INVOKABLE QString validate();
     Q_INVOKABLE void reload();
     Q_INVOKABLE QVariantMap t2miSummaryMap();
@@ -156,6 +164,8 @@ Q_INVOKABLE QVariantList columnLabels();
 signals:
     void filePathChanged();
     void piconFolderChanged();
+    void lyngsatProgress(int done, int total, const QString& message);
+    void lyngsatFinished(const QVariantMap& result);
     void modeChanged();
     void windowGeometryChanged();
     void layoutChanged();
@@ -173,16 +183,54 @@ signals:
     void errorOccurred(const QString& message);
 
 private:
+    struct LyngsatPageTask {
+        QString url;
+        bool radio = false;
+        QVector<JObjectPtr> channels;
+    };
+    struct LyngsatDownloadItem {
+        QString stem;
+        QString logoUrl;
+    };
+
     void connectCurrent();
     void saveSettings() const;
     void rebuildPiconIndex();
     bool currentTabPristine() const;
+    void lyngsatFetchNextPage();
+    void lyngsatOnPageFinished(QNetworkReply* reply);
+    void lyngsatStartNextLogo();
+    void lyngsatOnLogoFinished(QNetworkReply* reply);
+    void lyngsatSaveLogo(const LyngsatDownloadItem& item, const QByteArray& bytes);
+    void lyngsatFinish(const QString& error = QString());
+    bool lyngsatPiconExists(const QString& stem) const;
 
     QVector<DocState> m_tabs;
     int m_activeTab = -1;
     bool m_dark = true;
     QString m_piconFolder;
     QHash<QString, QString> m_piconFiles;
+
+    QNetworkAccessManager* m_network = nullptr;
+    QNetworkReply* m_lyngsatReply = nullptr;
+    std::shared_ptr<ChlDocument> m_lyngsatDoc;
+    bool m_lyngsatRunning = false;
+    bool m_lyngsatCancelled = false;
+    bool m_lyngsatOverwrite = false;
+    QVector<LyngsatPageTask> m_lyngsatPages;
+    QVector<LyngsatDownloadItem> m_lyngsatItems;
+    QSet<QString> m_lyngsatScheduledStems;
+    QHash<QString, QByteArray> m_lyngsatLogoCache;
+    QVariantMap m_lyngsatResult;
+    int m_lyngsatPageIndex = 0;
+    int m_lyngsatItemIndex = 0;
+    int m_lyngsatCandidates = 0;
+    int m_lyngsatMatched = 0;
+    int m_lyngsatCreated = 0;
+    int m_lyngsatAlreadyExists = 0;
+    int m_lyngsatNoMatch = 0;
+    int m_lyngsatDownloadFailed = 0;
+    int m_lyngsatPageFailures = 0;
     double m_scale = 1.0;
     QString m_statusText = QStringLiteral("Ready");
     QString m_searchText;

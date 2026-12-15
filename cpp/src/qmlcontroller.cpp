@@ -9,7 +9,13 @@
 #include <QSettings>
 #include <QFileDialog>
 #include <QDirIterator>
+#include <QBuffer>
+#include <QImage>
 #include <QImageReader>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSaveFile>
 #include <QTimer>
 #include <algorithm>
 
@@ -36,6 +42,127 @@ bool isPiconImageFile(const QFileInfo& info) {
     const QString suffix = info.suffix().toCaseFolded();
     if (!suffix.isEmpty()) return piconImageExtensions().contains(suffix);
     return !QImageReader(info.filePath()).format().isEmpty();
+}
+
+struct LyngsatLogoEntry {
+    QString name;
+    QString normalizedName;
+    QString logoPath;
+};
+
+QString decodeHtmlEntities(QString text) {
+    static const QRegularExpression numericEntity(
+        QStringLiteral("&#(x?)([0-9a-fA-F]+);"));
+    int offset = 0;
+    while (true) {
+        const QRegularExpressionMatch match = numericEntity.match(text, offset);
+        if (!match.hasMatch()) break;
+        bool ok = false;
+        const uint value = match.captured(2).toUInt(
+            &ok, match.captured(1).isEmpty() ? 10 : 16);
+        if (!ok || value == 0 || value > 0x10ffff) {
+            offset = match.capturedEnd();
+            continue;
+        }
+        const char32_t code = static_cast<char32_t>(value);
+        const QString replacement = QString::fromUcs4(&code, 1);
+        text.replace(match.capturedStart(), match.capturedLength(), replacement);
+        offset = match.capturedStart() + replacement.size();
+    }
+    text.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    text.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    text.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    text.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    text.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
+    text.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "));
+    return text;
+}
+
+QString lyngsatNormalizedName(const QString& name) {
+    QString normalized;
+    normalized.reserve(name.size());
+    for (const QChar c : name) {
+        if (c.isLetterOrNumber()) normalized.append(c.toCaseFolded());
+    }
+    return normalized;
+}
+
+QString lyngsatNormalizedNameWithoutQuality(const QString& normalized) {
+    static const QStringList suffixes{
+        QStringLiteral("uhd"), QStringLiteral("fhd"), QStringLiteral("hd"),
+        QStringLiteral("sd"), QStringLiteral("hevc"), QStringLiteral("h265"),
+        QStringLiteral("h264"), QStringLiteral("4k"), QStringLiteral("8k")};
+    QString result = normalized;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const QString& suffix : suffixes) {
+            if (result.size() > suffix.size() && result.endsWith(suffix)) {
+                result.chop(suffix.size());
+                changed = true;
+            }
+        }
+    }
+    return result;
+}
+
+QVector<LyngsatLogoEntry> parseLyngsatLogoPage(const QByteArray& html) {
+    static const QRegularExpression entryPattern(
+        QStringLiteral("<font[^>]*\\bsize\\s*=\\s*[\"']?2[\"']?[^>]*>\\s*"
+                       "(?:<a[^>]*>)?([^<]+?)(?:</a>)?\\s*</font>\\s*<br\\s*/?\\s*>\\s*"
+                       "<img[^>]*\\bsrc\\s*=\\s*[\"']([^\"']+)[\"']"),
+        QRegularExpression::CaseInsensitiveOption);
+    QVector<LyngsatLogoEntry> entries;
+    const QString text = QString::fromUtf8(html);
+    QRegularExpressionMatchIterator it = entryPattern.globalMatch(text);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        LyngsatLogoEntry entry;
+        entry.name = decodeHtmlEntities(match.captured(1)).trimmed();
+        entry.normalizedName = lyngsatNormalizedName(entry.name);
+        entry.logoPath = match.captured(2).trimmed();
+        if (entry.name.isEmpty() || entry.logoPath.isEmpty() || entry.normalizedName.isEmpty())
+            continue;
+        entries.append(entry);
+    }
+    return entries;
+}
+
+QString absoluteLyngsatUrl(const QString& path) {
+    if (path.startsWith(QStringLiteral("http://")) || path.startsWith(QStringLiteral("https://")))
+        return path;
+    if (path.startsWith(QStringLiteral("//")))
+        return QStringLiteral("https:") + path;
+    if (path.startsWith(QLatin1Char('/')))
+        return QStringLiteral("https://www.lyngsat.com") + path;
+    return QStringLiteral("https://www.lyngsat.com/") + path;
+}
+
+const LyngsatLogoEntry* findLyngsatEntry(const QVector<LyngsatLogoEntry>& entries,
+                                         const QString& channelName) {
+    // 1. Exact (case-insensitive) name match.
+    for (const LyngsatLogoEntry& entry : entries) {
+        if (QString::compare(entry.name, channelName, Qt::CaseInsensitive) == 0)
+            return &entry;
+    }
+
+    // 2. Letters/digits-only comparison: "RTP1" matches "RTP 1".
+    const QString normalized = lyngsatNormalizedName(channelName);
+    if (!normalized.isEmpty()) {
+        for (const LyngsatLogoEntry& entry : entries) {
+            if (entry.normalizedName == normalized) return &entry;
+        }
+    }
+
+    // 3. Last resort: ignore quality suffixes such as "HD" or "UHD".
+    const QString withoutQuality = lyngsatNormalizedNameWithoutQuality(normalized);
+    if (!withoutQuality.isEmpty() && withoutQuality != normalized) {
+        for (const LyngsatLogoEntry& entry : entries) {
+            if (lyngsatNormalizedNameWithoutQuality(entry.normalizedName) == withoutQuality)
+                return &entry;
+        }
+    }
+    return nullptr;
 }
 
 struct Enigma2PiconReference {
@@ -457,6 +584,330 @@ QVariantMap QmlController::convertEnigma2Picons() {
     result[QStringLiteral("failed")] = failed;
     if (created > 0) rebuildPiconIndex();
     return result;
+}
+
+void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
+                                         bool overwriteExisting) {
+    QVariantMap immediate;
+    immediate[QStringLiteral("error")] = QString();
+    immediate[QStringLiteral("cancelled")] = false;
+    immediate[QStringLiteral("candidates")] = 0;
+    immediate[QStringLiteral("matched")] = 0;
+    immediate[QStringLiteral("created")] = 0;
+    immediate[QStringLiteral("alreadyExists")] = 0;
+    immediate[QStringLiteral("noMatch")] = 0;
+    immediate[QStringLiteral("downloadFailed")] = 0;
+    immediate[QStringLiteral("pageFailures")] = 0;
+
+    if (m_lyngsatRunning) {
+        immediate[QStringLiteral("error")] = tr("A LyngSat picon download is already running.");
+        emit lyngsatFinished(immediate);
+        return;
+    }
+    const DocState* state = current();
+    if (!state || !state->doc || state->doc->channels.isEmpty()) {
+        immediate[QStringLiteral("error")] = tr("Load a channel list before downloading picons.");
+        emit lyngsatFinished(immediate);
+        return;
+    }
+    if (m_piconFolder.isEmpty() || !QDir(m_piconFolder).exists()) {
+        immediate[QStringLiteral("error")] = tr("Choose an available picons folder first.");
+        emit lyngsatFinished(immediate);
+        return;
+    }
+    if (!includeTv && !includeRadio) {
+        immediate[QStringLiteral("error")] = tr("Select TV channels, radio channels, or both.");
+        emit lyngsatFinished(immediate);
+        return;
+    }
+
+    if (!m_network) m_network = new QNetworkAccessManager(this);
+
+    m_lyngsatRunning = true;
+    m_lyngsatCancelled = false;
+    m_lyngsatOverwrite = overwriteExisting;
+    m_lyngsatResult = immediate;
+    m_lyngsatDoc = state->doc;
+    m_lyngsatPages.clear();
+    m_lyngsatItems.clear();
+    m_lyngsatScheduledStems.clear();
+    m_lyngsatLogoCache.clear();
+    m_lyngsatPageIndex = 0;
+    m_lyngsatItemIndex = 0;
+    m_lyngsatCandidates = 0;
+    m_lyngsatMatched = 0;
+    m_lyngsatCreated = 0;
+    m_lyngsatAlreadyExists = 0;
+    m_lyngsatNoMatch = 0;
+    m_lyngsatDownloadFailed = 0;
+    m_lyngsatPageFailures = 0;
+
+    // Group the document's channels by first letter/digit and TV/radio so only
+    // the LyngSat index pages that can actually contain a match are fetched.
+    QHash<QString, LyngsatPageTask> pageMap;
+    for (const JObjectPtr& channel : state->doc->channels) {
+        if (!channel) continue;
+        const bool radio = channel->string(QStringLiteral("TVType")) == RADIO;
+        if (radio ? !includeRadio : !includeTv) continue;
+        const QString name = channel->string(QStringLiteral("Name")).trimmed();
+        if (name.isEmpty()) continue;
+        ++m_lyngsatCandidates;
+
+        QChar first;
+        for (const QChar c : name) {
+            if (c.isLetterOrNumber()) { first = c.toUpper(); break; }
+        }
+        if (first.isNull() || first.unicode() > 0x7f) {
+            ++m_lyngsatNoMatch;
+            continue;
+        }
+
+        const QString key = QStringLiteral("%1:%2")
+            .arg(radio ? QLatin1Char('r') : QLatin1Char('t'))
+            .arg(first);
+        LyngsatPageTask& task = pageMap[key];
+        if (task.url.isEmpty()) {
+            task.radio = radio;
+            task.url = QStringLiteral("https://www.lyngsat.com/logo/%1/%2.html")
+                .arg(radio ? QStringLiteral("radiochannel") : QStringLiteral("tvchannel"),
+                     QString(first).toUpper());
+        }
+        task.channels.append(channel);
+    }
+    for (auto it = pageMap.constBegin(); it != pageMap.constEnd(); ++it)
+        m_lyngsatPages.append(it.value());
+    std::sort(m_lyngsatPages.begin(), m_lyngsatPages.end(),
+              [](const LyngsatPageTask& a, const LyngsatPageTask& b) {
+                  if (a.radio != b.radio) return !a.radio;
+                  return a.url < b.url;
+              });
+    m_lyngsatResult[QStringLiteral("candidates")] = m_lyngsatCandidates;
+
+    if (m_lyngsatPages.isEmpty()) {
+        immediate[QStringLiteral("error")] =
+            tr("No TV or radio channel names could be mapped to a LyngSat index page.");
+        immediate[QStringLiteral("candidates")] = m_lyngsatCandidates;
+        immediate[QStringLiteral("noMatch")] = m_lyngsatNoMatch;
+        m_lyngsatRunning = false;
+        m_lyngsatDoc.reset();
+        emit lyngsatFinished(immediate);
+        return;
+    }
+
+    emit lyngsatProgress(0, m_lyngsatPages.size(), tr("Scanning LyngSat pages…"));
+    lyngsatFetchNextPage();
+}
+
+void QmlController::cancelLyngsatDownload() {
+    if (!m_lyngsatRunning) return;
+    m_lyngsatCancelled = true;
+    lyngsatFinish();
+}
+
+void QmlController::lyngsatFetchNextPage() {
+    if (!m_lyngsatRunning) return;
+    if (m_lyngsatCancelled) { lyngsatFinish(); return; }
+    if (m_lyngsatPageIndex >= m_lyngsatPages.size()) {
+        if (m_lyngsatItems.isEmpty()) { lyngsatFinish(); return; }
+        m_lyngsatItemIndex = 0;
+        emit lyngsatProgress(0, m_lyngsatItems.size(), tr("Downloading picons…"));
+        lyngsatStartNextLogo();
+        return;
+    }
+
+    emit lyngsatProgress(m_lyngsatPageIndex, m_lyngsatPages.size(),
+        tr("Scanning LyngSat page %1 of %2…")
+            .arg(m_lyngsatPageIndex + 1).arg(m_lyngsatPages.size()));
+
+    QNetworkRequest request(QUrl(m_lyngsatPages[m_lyngsatPageIndex].url));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(30000);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("Mozilla/5.0 (X11; Linux x86_64) CHMaxEditor/1.0"));
+    request.setRawHeader("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+    QNetworkReply* reply = m_network->get(request);
+    m_lyngsatReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        lyngsatOnPageFinished(reply);
+    });
+}
+
+void QmlController::lyngsatOnPageFinished(QNetworkReply* reply) {
+    if (!reply) return;
+    reply->deleteLater();
+    if (m_lyngsatReply == reply) m_lyngsatReply = nullptr;
+    if (!m_lyngsatRunning) return;
+    if (m_lyngsatCancelled) { lyngsatFinish(); return; }
+
+    const LyngsatPageTask task = m_lyngsatPages.value(m_lyngsatPageIndex);
+    if (reply->error() != QNetworkReply::NoError) {
+        ++m_lyngsatPageFailures;
+    } else {
+        const QVector<LyngsatLogoEntry> entries = parseLyngsatLogoPage(reply->readAll());
+        if (m_lyngsatDoc && !entries.isEmpty()) {
+            for (const JObjectPtr& channel : task.channels) {
+                if (!channel) continue;
+                const QString stem = chmaxPiconStem(channel, m_lyngsatDoc.get());
+                if (stem.isEmpty()) { ++m_lyngsatNoMatch; continue; }
+                const QString stemKey = stem.toCaseFolded();
+                if (m_lyngsatScheduledStems.contains(stemKey)) continue;
+                if (!m_lyngsatOverwrite && lyngsatPiconExists(stem)) {
+                    ++m_lyngsatAlreadyExists;
+                    continue;
+                }
+                const LyngsatLogoEntry* entry = findLyngsatEntry(
+                    entries, channel->string(QStringLiteral("Name")));
+                if (!entry) { ++m_lyngsatNoMatch; continue; }
+
+                LyngsatDownloadItem item;
+                item.stem = stem;
+                item.logoUrl = absoluteLyngsatUrl(entry->logoPath);
+                m_lyngsatItems.append(item);
+                m_lyngsatScheduledStems.insert(stemKey);
+                ++m_lyngsatMatched;
+            }
+        }
+    }
+
+    ++m_lyngsatPageIndex;
+    lyngsatFetchNextPage();
+}
+
+void QmlController::lyngsatStartNextLogo() {
+    if (!m_lyngsatRunning) return;
+    if (m_lyngsatCancelled) { lyngsatFinish(); return; }
+    if (m_lyngsatItemIndex >= m_lyngsatItems.size()) { lyngsatFinish(); return; }
+
+    const LyngsatDownloadItem item = m_lyngsatItems[m_lyngsatItemIndex];
+    emit lyngsatProgress(m_lyngsatItemIndex, m_lyngsatItems.size(),
+        tr("Downloading picon %1 of %2…")
+            .arg(m_lyngsatItemIndex + 1).arg(m_lyngsatItems.size()));
+
+    if (m_lyngsatLogoCache.contains(item.logoUrl)) {
+        lyngsatSaveLogo(item, m_lyngsatLogoCache.value(item.logoUrl));
+        ++m_lyngsatItemIndex;
+        QTimer::singleShot(0, this, [this] { lyngsatStartNextLogo(); });
+        return;
+    }
+
+    QNetworkRequest request(QUrl(item.logoUrl));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(30000);
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("Mozilla/5.0 (X11; Linux x86_64) CHMaxEditor/1.0"));
+    // LyngSat rasterises SVG logos when the client does not request SVG.
+    request.setRawHeader("Accept", "image/png,image/jpeg,image/webp,image/*;q=0.9,*/*;q=0.5");
+    QNetworkReply* reply = m_network->get(request);
+    m_lyngsatReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        lyngsatOnLogoFinished(reply);
+    });
+}
+
+void QmlController::lyngsatOnLogoFinished(QNetworkReply* reply) {
+    if (!reply) return;
+    reply->deleteLater();
+    if (m_lyngsatReply == reply) m_lyngsatReply = nullptr;
+    if (!m_lyngsatRunning) return;
+    if (m_lyngsatCancelled) { lyngsatFinish(); return; }
+
+    if (m_lyngsatItemIndex < m_lyngsatItems.size()) {
+        const LyngsatDownloadItem item = m_lyngsatItems[m_lyngsatItemIndex];
+        if (reply->error() == QNetworkReply::NoError) {
+            const QByteArray bytes = reply->readAll();
+            if (!bytes.isEmpty() && qint64(bytes.size()) <= 8 * 1024 * 1024) {
+                m_lyngsatLogoCache.insert(item.logoUrl, bytes);
+                lyngsatSaveLogo(item, bytes);
+            } else {
+                ++m_lyngsatDownloadFailed;
+            }
+        } else {
+            ++m_lyngsatDownloadFailed;
+        }
+    }
+
+    ++m_lyngsatItemIndex;
+    lyngsatStartNextLogo();
+}
+
+void QmlController::lyngsatSaveLogo(const LyngsatDownloadItem& item,
+                                    const QByteArray& bytes) {
+    const QDir dir(m_piconFolder);
+    if (!dir.exists()) { ++m_lyngsatDownloadFailed; return; }
+
+    const QString target = dir.filePath(item.stem + QStringLiteral(".png"));
+    if (!m_lyngsatOverwrite && QFileInfo::exists(target)) {
+        ++m_lyngsatAlreadyExists;
+        return;
+    }
+
+    // LyngSat already serves PNG data for most logos (including SVG URLs), so
+    // keep the payload untouched when possible and convert other formats.
+    static const QByteArray pngMagic = QByteArrayLiteral("\x89PNG\r\n\x1a\n");
+    QByteArray payload = bytes;
+    if (!payload.startsWith(pngMagic)) {
+        QImage image;
+        if (!image.loadFromData(bytes)) { ++m_lyngsatDownloadFailed; return; }
+        QBuffer buffer(&payload);
+        if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer, "PNG")) {
+            ++m_lyngsatDownloadFailed;
+            return;
+        }
+    }
+
+    // QSaveFile writes to a temporary file and only replaces the target on
+    // commit, so a failed download can never destroy an existing picon.
+    QSaveFile file(target);
+    if (!file.open(QIODevice::WriteOnly) || file.write(payload) != payload.size()
+        || !file.commit()) {
+        ++m_lyngsatDownloadFailed;
+        return;
+    }
+
+    if (m_lyngsatOverwrite) {
+        const QStringList others = dir.entryList(
+            QStringList{item.stem + QStringLiteral(".*")}, QDir::Files);
+        for (const QString& name : others) {
+            const QString path = dir.filePath(name);
+            if (path != target) QFile::remove(path);
+        }
+    }
+    ++m_lyngsatCreated;
+}
+
+bool QmlController::lyngsatPiconExists(const QString& stem) const {
+    if (m_piconFolder.isEmpty()) return false;
+    const QDir dir(m_piconFolder);
+    return !dir.entryList(QStringList{stem + QStringLiteral(".*")}, QDir::Files).isEmpty();
+}
+
+void QmlController::lyngsatFinish(const QString& error) {
+    if (!m_lyngsatRunning) return;
+    m_lyngsatRunning = false;
+    if (m_lyngsatReply) {
+        QNetworkReply* reply = m_lyngsatReply;
+        m_lyngsatReply = nullptr;
+        reply->abort();
+    }
+
+    m_lyngsatResult[QStringLiteral("error")] = error;
+    m_lyngsatResult[QStringLiteral("cancelled")] = m_lyngsatCancelled;
+    m_lyngsatResult[QStringLiteral("candidates")] = m_lyngsatCandidates;
+    m_lyngsatResult[QStringLiteral("matched")] = m_lyngsatMatched;
+    m_lyngsatResult[QStringLiteral("created")] = m_lyngsatCreated;
+    m_lyngsatResult[QStringLiteral("alreadyExists")] = m_lyngsatAlreadyExists;
+    m_lyngsatResult[QStringLiteral("noMatch")] = m_lyngsatNoMatch;
+    m_lyngsatResult[QStringLiteral("downloadFailed")] = m_lyngsatDownloadFailed;
+    m_lyngsatResult[QStringLiteral("pageFailures")] = m_lyngsatPageFailures;
+    if (m_lyngsatCreated > 0) rebuildPiconIndex();
+    emit lyngsatFinished(m_lyngsatResult);
+    m_lyngsatPages.clear();
+    m_lyngsatItems.clear();
+    m_lyngsatScheduledStems.clear();
+    m_lyngsatLogoCache.clear();
+    m_lyngsatDoc.reset();
 }
 
 int QmlController::mode() const { auto* c = current(); return c ? static_cast<int>(c->mode) : 0; }

@@ -2506,6 +2506,117 @@ ApplicationWindow {
     }
 
     AppDialog {
+        id: lyngsatDialog
+        title: "Download picons from LyngSat"
+        standardButtons: Dialog.NoButton
+        width: Math.min(root.width * 0.62, 680)
+        closePolicy: running ? Popup.NoAutoClose
+                             : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property bool running: false
+        property string statusText: ""
+        property int progressDone: 0
+        property int progressTotal: 0
+        property string resultText: ""
+        onOpened: {
+            if (!running) {
+                resultText = ""
+                statusText = ""
+                progressDone = 0
+                progressTotal = 0
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: root.cMuted
+                font.pixelSize: s(11)
+                text: "Search the LyngSat logo index by channel name and save matching picons into the selected folder as <angle>_<frequency>_<SID>_mid.png."
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: controller.piconFolder.length === 0 || controller.filePath.length === 0
+                color: root.cDanger
+                font.pixelSize: s(11)
+                text: controller.filePath.length === 0
+                      ? "Load a channel list first."
+                      : "Choose a picons folder first."
+            }
+            RowLayout {
+                spacing: s(18)
+                CheckBox { id: lyngsatTv; text: "TV channels"; checked: true; enabled: !lyngsatDialog.running }
+                CheckBox { id: lyngsatRadio; text: "Radio channels"; checked: true; enabled: !lyngsatDialog.running }
+                CheckBox { id: lyngsatOverwrite; text: "Overwrite existing"; checked: false; enabled: !lyngsatDialog.running }
+            }
+            ProgressBar {
+                Layout.fillWidth: true
+                visible: lyngsatDialog.running || lyngsatDialog.progressTotal > 0
+                from: 0
+                to: Math.max(1, lyngsatDialog.progressTotal)
+                value: lyngsatDialog.progressDone
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: text.length > 0
+                color: root.cMuted
+                font.pixelSize: s(11)
+                text: lyngsatDialog.statusText
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                implicitHeight: s(140)
+                visible: lyngsatDialog.resultText.length > 0
+                clip: true
+                TextArea {
+                    text: lyngsatDialog.resultText
+                    readOnly: true
+                    wrapMode: Text.Wrap
+                    color: root.cText
+                    font.pixelSize: s(11)
+                    background: Rectangle { color: root.cPanelAlt; radius: s(10) }
+                }
+            }
+        }
+        footer: Item {
+            implicitHeight: s(56)
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
+            Row {
+                anchors.right: parent.right; anchors.rightMargin: s(2); anchors.verticalCenter: parent.verticalCenter
+                spacing: s(8)
+                DialogActionButton {
+                    text: lyngsatDialog.running ? "Cancel" : "Close"
+                    onClicked: {
+                        if (lyngsatDialog.running) controller.cancelLyngsatDownload()
+                        else lyngsatDialog.close()
+                    }
+                }
+                DialogActionButton {
+                    text: "Start download"
+                    primary: true
+                    visible: !lyngsatDialog.running
+                    opacity: enabled ? 1.0 : 0.5
+                    enabled: controller.piconFolder.length > 0
+                             && controller.filePath.length > 0
+                             && (lyngsatTv.checked || lyngsatRadio.checked)
+                    onClicked: {
+                        lyngsatDialog.resultText = ""
+                        lyngsatDialog.statusText = "Starting…"
+                        lyngsatDialog.progressDone = 0
+                        lyngsatDialog.progressTotal = 0
+                        lyngsatDialog.running = true
+                        controller.startLyngsatDownload(lyngsatTv.checked,
+                                                         lyngsatRadio.checked,
+                                                         lyngsatOverwrite.checked)
+                    }
+                }
+            }
+        }
+    }
+
+    AppDialog {
         id: editDialog
         standardButtons: Dialog.Ok | Dialog.Cancel
         width: Math.min(root.width * 0.74, 980)
@@ -2860,6 +2971,12 @@ ApplicationWindow {
             enabled: controller.piconFolder.length > 0 && controller.filePath.length > 0
             onTriggered: root.runPiconConversion()
         }
+        AppMenuItem {
+            text: "Download picons from LyngSat…"
+            iconName: "external"
+            enabled: controller.piconFolder.length > 0 && controller.filePath.length > 0
+            onTriggered: lyngsatDialog.open()
+        }
         AppMenuSeparator { }
         AppMenuItem { text: "Renumber"; iconName: "renumber"; onTriggered: controller.renumber() }
         AppMenuItem { text: "Reload from disk"; iconName: "reload"; onTriggered: controller.reload() }
@@ -2920,6 +3037,12 @@ ApplicationWindow {
                 iconName: "file"
                 enabled: controller.piconFolder.length > 0 && controller.filePath.length > 0
                 onTriggered: root.runPiconConversion()
+            }
+            AppMenuItem {
+                text: "Download picons from LyngSat…"
+                iconName: "external"
+                enabled: controller.piconFolder.length > 0 && controller.filePath.length > 0
+                onTriggered: lyngsatDialog.open()
             }
         }
         AppMenu {
@@ -3071,6 +3194,33 @@ ApplicationWindow {
         function onTabsChanged() { root.refreshTabs() }
         function onFilePathChanged() { root.dataRev++; root.refreshTabs(); root.refreshStats(); inspectorRepeater.refresh() }
         function onPiconFolderChanged() { root.dataRev++ }
+        function onLyngsatProgress(done, total, message) {
+            if (!lyngsatDialog.running) lyngsatDialog.running = true
+            lyngsatDialog.progressDone = done
+            lyngsatDialog.progressTotal = total
+            lyngsatDialog.statusText = message
+        }
+        function onLyngsatFinished(result) {
+            lyngsatDialog.running = false
+            lyngsatDialog.progressDone = lyngsatDialog.progressTotal
+            var lines = []
+            if (result.error && String(result.error).length > 0) {
+                lines.push(String(result.error))
+            } else {
+                if (result.cancelled) lines.push("Download cancelled.")
+                lines.push("Channels checked: " + result.candidates)
+                lines.push("LyngSat matches: " + result.matched)
+                lines.push("Picons saved: " + result.created)
+                lines.push("Already existed: " + result.alreadyExists)
+                lines.push("No LyngSat match: " + result.noMatch)
+                lines.push("Download failures: " + result.downloadFailed)
+                lines.push("Page failures: " + result.pageFailures)
+            }
+            lyngsatDialog.resultText = lines.join("\n")
+            lyngsatDialog.statusText = (result.error && String(result.error).length > 0)
+                    ? "Failed" : (result.cancelled ? "Cancelled" : "Finished")
+            root.dataRev++
+        }
         function onDarkChanged() { }
     }
 }
