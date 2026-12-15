@@ -82,6 +82,27 @@ int main(int argc, char* argv[]) {
         if (!platformPaths.isEmpty())
             qputenv("QT_QPA_PLATFORM_PLUGIN_PATH",
                     platformPaths.join(QDir::listSeparator()).toLocal8Bit());
+
+#ifdef Q_OS_LINUX
+        // The Qt binaries bundled into the DEB/RPM/AppImage packages ship
+        // without the GTK3 platform theme plugin (libqgtk3.so), which is
+        // what gives the portable/system build its native GTK file dialog.
+        // Without it QFileDialog falls back to Qt's small built-in dialog.
+        // The bundled xdgdesktopportal theme provides the same native
+        // chooser through the desktop portal instead, so select it
+        // automatically when gtk3 is unavailable in the private plugins.
+        if (qgetenv("QT_QPA_PLATFORMTHEME").isEmpty()) {
+            bool hasGtk3 = false;
+            bool hasPortal = false;
+            for (const QString& pluginPath : pluginPaths) {
+                const QString themes = QDir(pluginPath).filePath(QStringLiteral("platformthemes"));
+                hasGtk3 = hasGtk3 || QFileInfo::exists(QDir(themes).filePath(QStringLiteral("libqgtk3.so")));
+                hasPortal = hasPortal || QFileInfo::exists(QDir(themes).filePath(QStringLiteral("libqxdgdesktopportal.so")));
+            }
+            if (!hasGtk3 && hasPortal)
+                qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+        }
+#endif
     }
     if (!qmlPaths.isEmpty()) {
         const QString existing = QString::fromLocal8Bit(qgetenv("QML_IMPORT_PATH"));

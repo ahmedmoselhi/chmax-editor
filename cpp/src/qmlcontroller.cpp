@@ -540,7 +540,6 @@ QVariantMap QmlController::choosePiconForChannel(int row) {
     }
 
     QFileDialog dialog(nullptr, tr("Choose picon for %1").arg(channel->string(QStringLiteral("Name"))));
-    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
     dialog.setFileMode(QFileDialog::ExistingFile);
     dialog.setAcceptMode(QFileDialog::AcceptOpen);
     dialog.setDirectory(m_piconFolder);
@@ -625,7 +624,6 @@ void QmlController::choosePiconFolder() {
     const QString start = !m_piconFolder.isEmpty() && QDir(m_piconFolder).exists()
         ? m_piconFolder : QDir::homePath();
     QFileDialog dialog(nullptr, QObject::tr("Choose picons folder"));
-    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
     dialog.setFileMode(QFileDialog::Directory);
     dialog.setAcceptMode(QFileDialog::AcceptOpen);
     dialog.setOption(QFileDialog::ShowDirsOnly, true);
@@ -1811,7 +1809,6 @@ bool QmlController::exportCsv(const QString& path) {
 
 QString QmlController::openFileDialog() {
     QFileDialog dialog(nullptr, QObject::tr("Open CHMax channel list"));
-    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
     dialog.setFileMode(QFileDialog::ExistingFile);
     dialog.setAcceptMode(QFileDialog::AcceptOpen);
     dialog.setDirectory(QDir::homePath());
@@ -1824,7 +1821,6 @@ QString QmlController::saveFileDialog() {
     const QString start = filePath().isEmpty()
         ? QDir::homePath() + QStringLiteral("/Untitled.chl") : filePath();
     QFileDialog dialog(nullptr, QObject::tr("Save CHMax channel list"));
-    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
     dialog.setFileMode(QFileDialog::AnyFile);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDirectory(QFileInfo(start).absolutePath());
@@ -1840,7 +1836,6 @@ QString QmlController::exportFileDialog() {
     start.replace(QRegularExpression(QStringLiteral("\\.chl$"), QRegularExpression::CaseInsensitiveOption), QStringLiteral(".csv"));
     if (start.isEmpty()) start = QDir::homePath() + QStringLiteral("/channels.csv");
     QFileDialog dialog(nullptr, QObject::tr("Export CHMax channel list"));
-    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
     dialog.setFileMode(QFileDialog::AnyFile);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDirectory(QFileInfo(start).absolutePath());
