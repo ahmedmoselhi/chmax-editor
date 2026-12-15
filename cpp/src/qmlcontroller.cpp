@@ -539,10 +539,14 @@ QVariantMap QmlController::choosePiconForChannel(int row) {
         return result;
     }
 
-    const QString selected = QFileDialog::getOpenFileName(
-        nullptr, tr("Choose picon for %1").arg(channel->string(QStringLiteral("Name"))),
-        m_piconFolder, tr("PNG images (*.png);;All image files (*.png *.jpg *.jpeg *.bmp *.webp)"),
-        nullptr, QFileDialog::DontUseNativeDialog);
+    QFileDialog dialog(nullptr, tr("Choose picon for %1").arg(channel->string(QStringLiteral("Name"))));
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    dialog.setFileMode(QFileDialog::ExistingFile);
+    dialog.setAcceptMode(QFileDialog::AcceptOpen);
+    dialog.setDirectory(m_piconFolder);
+    dialog.setNameFilters({tr("PNG images (*.png)"), tr("All image files (*.png *.jpg *.jpeg *.bmp *.webp)")});
+    const QString selected = dialog.exec() == QDialog::Accepted
+        ? dialog.selectedFiles().value(0) : QString();
     if (selected.isEmpty()) return result;
 
     const QFileInfo sourceInfo(selected);
@@ -620,9 +624,14 @@ void QmlController::rebuildPiconIndex() {
 void QmlController::choosePiconFolder() {
     const QString start = !m_piconFolder.isEmpty() && QDir(m_piconFolder).exists()
         ? m_piconFolder : QDir::homePath();
-    const QString selected = QFileDialog::getExistingDirectory(
-        nullptr, QObject::tr("Choose picons folder"), start,
-        QFileDialog::DontUseNativeDialog);
+    QFileDialog dialog(nullptr, QObject::tr("Choose picons folder"));
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    dialog.setFileMode(QFileDialog::Directory);
+    dialog.setAcceptMode(QFileDialog::AcceptOpen);
+    dialog.setOption(QFileDialog::ShowDirsOnly, true);
+    dialog.setDirectory(start);
+    const QString selected = dialog.exec() == QDialog::Accepted
+        ? dialog.selectedFiles().value(0) : QString();
     if (selected.isEmpty()) return;
 
     const QString normalized = QDir::cleanPath(QFileInfo(selected).absoluteFilePath());
@@ -1801,30 +1810,45 @@ bool QmlController::exportCsv(const QString& path) {
 }
 
 QString QmlController::openFileDialog() {
-    const QString filter = QStringLiteral("CHMax (*.chl *.CHL)");
-    return QFileDialog::getOpenFileName(
-        nullptr, QObject::tr("Open CHMax channel list"), QDir::homePath(),
-        filter, nullptr, QFileDialog::DontUseNativeDialog);
+    QFileDialog dialog(nullptr, QObject::tr("Open CHMax channel list"));
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    dialog.setFileMode(QFileDialog::ExistingFile);
+    dialog.setAcceptMode(QFileDialog::AcceptOpen);
+    dialog.setDirectory(QDir::homePath());
+    dialog.setNameFilter(QStringLiteral("CHMax (*.chl *.CHL)"));
+    if (dialog.exec() != QDialog::Accepted) return {};
+    return dialog.selectedFiles().value(0);
 }
 
 QString QmlController::saveFileDialog() {
-    QString start = filePath().isEmpty() ? QDir::homePath() + QStringLiteral("/Untitled.chl") : filePath();
-    QString selectedFilter = QFileInfo(start).fileName();
-    return QFileDialog::getSaveFileName(
-        nullptr, QObject::tr("Save CHMax channel list"), QDir::homePath(),
-        QStringLiteral("CHMax (*.chl *.CHL)"), &selectedFilter,
-        QFileDialog::DontUseNativeDialog);
+    const QString start = filePath().isEmpty()
+        ? QDir::homePath() + QStringLiteral("/Untitled.chl") : filePath();
+    QFileDialog dialog(nullptr, QObject::tr("Save CHMax channel list"));
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDirectory(QFileInfo(start).absolutePath());
+    dialog.selectFile(QFileInfo(start).fileName());
+    dialog.setNameFilter(QStringLiteral("CHMax (*.chl *.CHL)"));
+    dialog.setDefaultSuffix(QStringLiteral("chl"));
+    if (dialog.exec() != QDialog::Accepted) return {};
+    return dialog.selectedFiles().value(0);
 }
 
 QString QmlController::exportFileDialog() {
     QString start = filePath();
     start.replace(QRegularExpression(QStringLiteral("\\.chl$"), QRegularExpression::CaseInsensitiveOption), QStringLiteral(".csv"));
     if (start.isEmpty()) start = QDir::homePath() + QStringLiteral("/channels.csv");
-    QString selectedFilter = QFileInfo(start).fileName();
-    return QFileDialog::getSaveFileName(
-        nullptr, QObject::tr("Export CHMax channel list"), QDir::homePath(),
-        QStringLiteral("CSV files (*.csv)"), &selectedFilter,
-        QFileDialog::DontUseNativeDialog);
+    QFileDialog dialog(nullptr, QObject::tr("Export CHMax channel list"));
+    dialog.setOption(QFileDialog::DontUseNativeDialog, true);
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDirectory(QFileInfo(start).absolutePath());
+    dialog.selectFile(QFileInfo(start).fileName());
+    dialog.setNameFilter(QStringLiteral("CSV files (*.csv)"));
+    dialog.setDefaultSuffix(QStringLiteral("csv"));
+    if (dialog.exec() != QDialog::Accepted) return {};
+    return dialog.selectedFiles().value(0);
 }
 
 QString QmlController::validate() {
