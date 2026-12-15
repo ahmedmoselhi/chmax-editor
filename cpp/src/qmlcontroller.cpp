@@ -541,7 +541,8 @@ QVariantMap QmlController::choosePiconForChannel(int row) {
 
     const QString selected = QFileDialog::getOpenFileName(
         nullptr, tr("Choose picon for %1").arg(channel->string(QStringLiteral("Name"))),
-        m_piconFolder, tr("PNG images (*.png);;All image files (*.png *.jpg *.jpeg *.bmp *.webp)"));
+        m_piconFolder, tr("PNG images (*.png);;All image files (*.png *.jpg *.jpeg *.bmp *.webp)"),
+        nullptr, QFileDialog::DontUseNativeDialog);
     if (selected.isEmpty()) return result;
 
     const QFileInfo sourceInfo(selected);
@@ -620,7 +621,8 @@ void QmlController::choosePiconFolder() {
     const QString start = !m_piconFolder.isEmpty() && QDir(m_piconFolder).exists()
         ? m_piconFolder : QDir::homePath();
     const QString selected = QFileDialog::getExistingDirectory(
-        nullptr, QObject::tr("Choose picons folder"), start);
+        nullptr, QObject::tr("Choose picons folder"), start,
+        QFileDialog::DontUseNativeDialog);
     if (selected.isEmpty()) return;
 
     const QString normalized = QDir::cleanPath(QFileInfo(selected).absoluteFilePath());
@@ -1802,7 +1804,7 @@ QString QmlController::openFileDialog() {
     const QString filter = QStringLiteral("CHMax (*.chl *.CHL)");
     return QFileDialog::getOpenFileName(
         nullptr, QObject::tr("Open CHMax channel list"), QDir::homePath(),
-        filter, nullptr);
+        filter, nullptr, QFileDialog::DontUseNativeDialog);
 }
 
 QString QmlController::saveFileDialog() {
@@ -1810,7 +1812,8 @@ QString QmlController::saveFileDialog() {
     QString selectedFilter = QFileInfo(start).fileName();
     return QFileDialog::getSaveFileName(
         nullptr, QObject::tr("Save CHMax channel list"), QDir::homePath(),
-        QStringLiteral("CHMax (*.chl *.CHL)"), &selectedFilter);
+        QStringLiteral("CHMax (*.chl *.CHL)"), &selectedFilter,
+        QFileDialog::DontUseNativeDialog);
 }
 
 QString QmlController::exportFileDialog() {
@@ -1820,7 +1823,8 @@ QString QmlController::exportFileDialog() {
     QString selectedFilter = QFileInfo(start).fileName();
     return QFileDialog::getSaveFileName(
         nullptr, QObject::tr("Export CHMax channel list"), QDir::homePath(),
-        QStringLiteral("CSV files (*.csv)"), &selectedFilter);
+        QStringLiteral("CSV files (*.csv)"), &selectedFilter,
+        QFileDialog::DontUseNativeDialog);
 }
 
 QString QmlController::validate() {
