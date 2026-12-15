@@ -24,6 +24,7 @@ static QString readAppVersion() {
         QDir(appDir).filePath(QStringLiteral("version.txt")),
         QDir(appDir).filePath(QStringLiteral("../version.txt")),
         QDir(appDir).filePath(QStringLiteral("../../version.txt")),
+        QDir(appDir).filePath(QStringLiteral("../share/chmax-editor/version.txt")),
         QCoreApplication::applicationDirPath() + QStringLiteral("/version.txt"),
     };
     for (const QString& path : candidates) {

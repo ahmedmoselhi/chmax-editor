@@ -403,8 +403,8 @@ QString enigma2PiconStem(const JObjectPtr& channel, const ChlDocument* document)
     const QString serviceType = channel->string(QStringLiteral("TVType")) == RADIO
         ? QStringLiteral("2") : QStringLiteral("1");
     return QStringLiteral("1_0_%1_%2_%3_%4_%5_0_0_0")
-        .arg(serviceType, hexIdentifier(sid), hexIdentifier(tsid),
-             hexIdentifier(onid), hexIdentifier(namespaceId));
+        .arg(serviceType).arg(hexIdentifier(sid)).arg(hexIdentifier(tsid))
+        .arg(hexIdentifier(onid)).arg(hexIdentifier(namespaceId));
 }
 
 // Keep the receiver's original JSON type when a value is edited in the generic
@@ -835,13 +835,13 @@ void QmlController::startLyngsatDownload(bool includeTv, bool includeRadio,
     QHash<QString, LyngsatPageTask> pageMap;
     auto ensurePage = [&](bool radio, const QString& pageKey) -> LyngsatPageTask& {
         const QString key = QStringLiteral("%1:%2")
-            .arg(radio ? QStringLiteral("r") : QStringLiteral("t"), pageKey);
+            .arg(radio ? QStringLiteral("r") : QStringLiteral("t")).arg(pageKey);
         LyngsatPageTask& task = pageMap[key];
         if (task.url.isEmpty()) {
             task.radio = radio;
             task.url = QStringLiteral("https://www.lyngsat.com/logo/%1/%2.html")
-                .arg(radio ? QStringLiteral("radiochannel") : QStringLiteral("tvchannel"),
-                     pageKey);
+                .arg(radio ? QStringLiteral("radiochannel") : QStringLiteral("tvchannel"))
+                .arg(pageKey);
         }
         return task;
     };
@@ -1516,7 +1516,7 @@ QVariantList QmlController::categories() {
             m.clear();
             m["key"] = QStringLiteral("sat:%1").arg(idx);
             m["label"] = angle.isEmpty() || angle == QStringLiteral("—") ? name
-                         : QStringLiteral("%1 (%2)").arg(name, angle);
+                         : QStringLiteral("%1 (%2)").arg(name).arg(angle);
             m["count"] = QVariant::fromValue(chPerSat.value(idx, 0));
             out.append(m);
         }
@@ -1535,7 +1535,7 @@ QVariantList QmlController::categories() {
             m.clear();
             m["key"] = QStringLiteral("tpsat:%1").arg(satIdx);
             m["label"] = angle.isEmpty() || angle == QStringLiteral("—") ? satName
-                         : QStringLiteral("%1 (%2)").arg(satName, angle);
+                         : QStringLiteral("%1 (%2)").arg(satName).arg(angle);
             m["count"] = QVariant::fromValue(tpCounts.value(satIdx, 0));
             out.append(m);
         }
@@ -1721,7 +1721,7 @@ QVariantList QmlController::satellites() {
         m["name"] = name;
         m["angle"] = angle;
         m["label"] = angle.isEmpty() || angle == QStringLiteral("—") ? name
-                     : QStringLiteral("%1 (%2)").arg(name, angle);
+                     : QStringLiteral("%1 (%2)").arg(name).arg(angle);
         out.append(m);
     }
     return out;

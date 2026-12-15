@@ -566,9 +566,9 @@ QString channelT2miSummary(const JObjectPtr& channel) {
 QString transponderLabel(const JObjectPtr& tp, const QString& satName) {
     if (!tp) return QStringLiteral("—");
     const QString label = QStringLiteral("%1 %2 %3")
-                              .arg(tp->string("Freq", "?"),
-                                   tp->string("Pol"),
-                                   tp->string("SR", "?"));
+                              .arg(tp->string("Freq", "?"))
+                              .arg(tp->string("Pol"))
+                              .arg(tp->string("SR", "?"));
     return satName.isEmpty() ? label : satName + QStringLiteral(" · ") + label;
 }
 
