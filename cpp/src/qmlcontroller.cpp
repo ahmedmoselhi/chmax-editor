@@ -797,6 +797,9 @@ void QmlController::lyngsatStartNextLogo() {
     request.setTransferTimeout(30000);
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("Mozilla/5.0 (X11; Linux x86_64) CHMaxEditor/1.0"));
+    // LyngSat serves a placeholder image for hotlinked logos unless the
+    // request looks like it comes from its own pages.
+    request.setRawHeader("Referer", "https://www.lyngsat.com/");
     // LyngSat rasterises SVG logos when the client does not request SVG.
     request.setRawHeader("Accept", "image/png,image/jpeg,image/webp,image/*;q=0.9,*/*;q=0.5");
     QNetworkReply* reply = m_network->get(request);
