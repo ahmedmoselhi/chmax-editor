@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.3 — 2026-12-17
+
+- Show a visible styled vertical scrollbar on combo-box dropdown menus when
+  the list overflows.
+- Highlight the currently selected dropdown item with an accent background,
+  accent border and bold accent text, and bind the hover/keyboard highlight
+  state so moving through the list is clearly visible.
+
 ## 1.1.2 — 2026-12-17
 
 - Fix blank rows in combo-box dropdown menus (including the AI agent preset

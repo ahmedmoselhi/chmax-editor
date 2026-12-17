@@ -812,17 +812,23 @@ ApplicationWindow {
                 width: ListView.view ? ListView.view.width : combo.width
                 implicitHeight: s(32)
                 text: typeof modelData !== "undefined" && modelData !== null ? String(modelData) : ""
+                highlighted: combo.highlightedIndex === index
                 contentItem: Label {
-                    leftPadding: s(11); rightPadding: s(11)
+                    leftPadding: s(11); rightPadding: s(20)
                     verticalAlignment: Text.AlignVCenter
                     text: comboItem.text
-                    color: root.cText
+                    color: currentIndex === index ? root.cAccent : root.cText
                     font.pixelSize: s(12)
+                    font.bold: currentIndex === index
                     elide: Text.ElideRight
                 }
                 background: Rectangle {
                     radius: s(6)
-                    color: comboItem.highlighted ? root.cHover : "transparent"
+                    color: comboItem.highlighted
+                           ? root.a(root.cAccent, currentIndex === index ? 0.32 : 0.20)
+                           : (currentIndex === index ? root.a(root.cAccent, 0.18) : "transparent")
+                    border.width: currentIndex === index ? 1 : 0
+                    border.color: root.a(root.cAccent, 0.38)
                 }
             }
         }
@@ -837,11 +843,29 @@ ApplicationWindow {
                 border.color: root.cBorder
             }
             contentItem: ListView {
+                id: comboPopupList
                 clip: true
                 implicitHeight: Math.min(contentHeight, root.s(340))
                 model: combo.delegateModel
                 currentIndex: combo.highlightedIndex
-                ScrollIndicator.vertical: ScrollIndicator { }
+                ScrollBar.vertical: ScrollBar {
+                    id: comboScrollBar
+                    policy: comboPopupList.contentHeight > comboPopupList.height
+                            ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                    contentItem: Rectangle {
+                        implicitWidth: s(5)
+                        implicitHeight: s(24)
+                        radius: width / 2
+                        color: comboScrollBar.pressed ? root.cAccentStrong
+                             : comboScrollBar.hovered ? root.cAccent
+                             : root.a(root.cAccent, 0.60)
+                    }
+                    background: Rectangle {
+                        implicitWidth: s(9)
+                        radius: s(4)
+                        color: root.a(root.cText, 0.07)
+                    }
+                }
             }
         }
     }
