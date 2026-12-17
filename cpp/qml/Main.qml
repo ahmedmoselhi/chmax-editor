@@ -809,8 +809,9 @@ ApplicationWindow {
         delegate: Component {
             ItemDelegate {
                 id: comboItem
-                width: combo.width
+                width: ListView.view ? ListView.view.width : combo.width
                 implicitHeight: s(32)
+                text: typeof modelData !== "undefined" && modelData !== null ? String(modelData) : ""
                 contentItem: Label {
                     leftPadding: s(11); rightPadding: s(11)
                     verticalAlignment: Text.AlignVCenter
@@ -2941,6 +2942,7 @@ ApplicationWindow {
                 Label { text: "Add agent"; color: root.cMuted; font.pixelSize: s(11) }
                 AppCombo {
                     id: presetCombo
+                    objectName: "aiPresetCombo"
                     Layout.fillWidth: true
                     model: aiSettingsDialog.presetLabels
                     currentIndex: aiSettingsDialog.presetIndex

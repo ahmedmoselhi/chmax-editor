@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.2 — 2026-12-17
+
+- Fix blank rows in combo-box dropdown menus (including the AI agent preset
+  list) by binding the item delegate label to the string-array `modelData`
+  instead of an unset `text` field. Dropdown items now display with readable
+  light text on the dark popup background and full-width hover highlight.
+
 ## 1.1.1 — 2026-12-17
 
 - Do not pre-add a default AI agent on fresh profiles. Legacy 1.0.1
