@@ -608,33 +608,58 @@ struct AiPresetDef {
     const char* name;
     const char* baseUrl;
     const char* model;
+    const char* keyUrl;
+    const char* note;
     bool requiresKey;
+    bool freeTier;
 };
 
 const QVector<AiPresetDef>& aiPresetDefs() {
     static const QVector<AiPresetDef> presets = {
-        {"openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", true},
-        {"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", true},
-        {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", true},
-        {"groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", true},
-        {"openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true},
-        {"mistral", "Mistral AI", "https://api.mistral.ai/v1", "mistral-small-latest", true},
-        {"anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "claude-3-5-haiku-latest", true},
-        {"xai", "xAI Grok", "https://api.x.ai/v1", "grok-3-mini", true},
-        {"together", "Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo", true},
-        {"cerebras", "Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", true},
-        {"ollama", "Ollama (local)", "http://localhost:11434/v1", "llama3.2", false},
-        {"lmstudio", "LM Studio (local)", "http://localhost:1234/v1", "local-model", false},
-        {"custom", "Custom", "", "", true},
+        // Services with a free tier or recurring free quota. Keep these first.
+        {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "Free tier via Google AI Studio", true, true},
+        {"groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys", "Free tier with rate limits", true, true},
+        {"cerebras", "Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "https://cloud.cerebras.ai/", "Free tier with rate limits", true, true},
+        {"mistral", "Mistral AI", "https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys", "Free experiment tier", true, true},
+        {"openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "https://openrouter.ai/keys", "Free :free models with rate limits", true, true},
+        {"sambanova", "SambaNova Cloud", "https://api.sambanova.ai/v1", "Meta-Llama-3.3-70B-Instruct", "https://cloud.sambanova.ai/apis", "Free API tier with rate limits", true, true},
+        {"nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct", "https://build.nvidia.com/settings/api-keys", "Free developer credits", true, true},
+        {"github", "GitHub Models", "https://models.github.ai/inference", "openai/gpt-4o-mini", "https://github.com/settings/tokens", "Free with GitHub account (PAT needs models:read)", true, true},
+        {"cohere", "Cohere", "https://api.cohere.ai/compatibility/v1", "command-a-03-2025", "https://dashboard.cohere.com/api-keys", "Free trial key with rate limits", true, true},
+        {"huggingface", "Hugging Face", "https://router.huggingface.co/v1", "meta-llama/Llama-3.3-70B-Instruct", "https://huggingface.co/settings/tokens", "Free monthly inference credits (enable Inference Providers on the token)", true, true},
+        {"cloudflare", "Cloudflare Workers AI", "https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/v1", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "https://dash.cloudflare.com/profile/api-tokens", "Free daily quota — replace ACCOUNT_ID in the URL", true, true},
+        {"zhipu", "Zhipu GLM", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash", "https://open.bigmodel.cn/usercenter/apikeys", "GLM-4-Flash is free", true, true},
+        {"siliconflow", "SiliconFlow", "https://api.siliconflow.cn/v1", "Qwen/Qwen2.5-7B-Instruct", "https://cloud.siliconflow.cn/account/ak", "Free-tier models available", true, true},
+        {"dashscope", "Qwen (DashScope)", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-turbo", "https://bailian.console.aliyun.com/?apiKey=1", "Free quota for new accounts", true, true},
+        {"modelscope", "ModelScope", "https://api-inference.modelscope.cn/v1", "Qwen/Qwen2.5-72B-Instruct", "https://modelscope.cn/my/myaccesstoken", "Free daily API-Inference quota", true, true},
+        {"together", "Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "https://api.together.ai/settings/api-keys", "Free endpoints available with an API key", true, true},
+        {"fireworks", "Fireworks AI", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama-v3p3-70b-instruct", "https://fireworks.ai/account/api-keys", "Free starter credits", true, true},
+        {"nebius", "Nebius AI Studio", "https://api.studio.nebius.com/v1", "meta-llama/Llama-3.3-70B-Instruct", "https://studio.nebius.com/settings/api-keys", "Free starter credits", true, true},
+        {"novita", "Novita AI", "https://api.novita.ai/v3/openai", "meta-llama/llama-3.3-70b-instruct", "https://novita.ai/settings/key-management", "Free trial credits", true, true},
+        // Paid providers.
+        {"openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "https://platform.openai.com/api-keys", "Paid API", true, false},
+        {"anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "claude-3-5-haiku-latest", "https://console.anthropic.com/settings/keys", "Paid API", true, false},
+        {"xai", "xAI Grok", "https://api.x.ai/v1", "grok-3-mini", "https://console.x.ai/", "Paid API (some free credits)", true, false},
+        {"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys", "Low-cost paid API", true, false},
+        // Local servers (free, no API key).
+        {"ollama", "Ollama (local)", "http://localhost:11434/v1", "llama3.2", "", "Local server — free, no API key", false, false},
+        {"lmstudio", "LM Studio (local)", "http://localhost:1234/v1", "local-model", "", "Local server — free, no API key", false, false},
+        {"llamacpp", "llama.cpp server (local)", "http://localhost:8080/v1", "local-model", "", "Local server — free, no API key", false, false},
+        {"custom", "Custom", "", "", "", "Any OpenAI-compatible /chat/completions service", false, false},
     };
     return presets;
 }
 
-QString presetNameForId(const QString& presetId) {
+const AiPresetDef* aiPresetById(const QString& presetId) {
     for (const AiPresetDef& p : aiPresetDefs()) {
-        if (presetId == QLatin1String(p.id)) return QString::fromUtf8(p.name);
+        if (presetId == QLatin1String(p.id)) return &p;
     }
-    return QString();
+    return nullptr;
+}
+
+QString presetNameForId(const QString& presetId) {
+    const AiPresetDef* p = aiPresetById(presetId);
+    return p ? QString::fromUtf8(p->name) : QString();
 }
 
 QString aiConfigPath() {
@@ -672,6 +697,8 @@ QVariantMap aiAgentToMap(const QmlController::AiAgent& agent, bool includeKey) {
     map[QStringLiteral("enabled")] = agent.enabled;
     map[QStringLiteral("hasKey")] = !agent.apiKey.trimmed().isEmpty();
     map[QStringLiteral("label")] = aiAgentLabel(agent);
+    const AiPresetDef* preset = aiPresetById(agent.preset);
+    map[QStringLiteral("keyUrl")] = preset ? QString::fromUtf8(preset->keyUrl) : QString();
     if (includeKey) map[QStringLiteral("apiKey")] = agent.apiKey;
     return map;
 }
@@ -2421,11 +2448,17 @@ QVariantList QmlController::aiPresets() const {
         map[QStringLiteral("name")] = name;
         map[QStringLiteral("baseUrl")] = baseUrl;
         map[QStringLiteral("model")] = model;
+        map[QStringLiteral("keyUrl")] = QString::fromUtf8(p.keyUrl);
+        map[QStringLiteral("note")] = QString::fromUtf8(p.note);
         map[QStringLiteral("requiresKey")] = p.requiresKey;
-        if (p.id == QLatin1String("custom"))
+        map[QStringLiteral("freeTier")] = p.freeTier;
+        if (p.id == QLatin1String("custom")) {
             map[QStringLiteral("label")] = QStringLiteral("Custom — any OpenAI-compatible service");
-        else
-            map[QStringLiteral("label")] = name + QStringLiteral(" — ") + model;
+        } else {
+            QString label = name + QStringLiteral(" — ") + model;
+            if (p.freeTier) label += QStringLiteral(" · Free");
+            map[QStringLiteral("label")] = label;
+        }
         out.append(map);
     }
     return out;
@@ -2488,29 +2521,51 @@ void QmlController::loadAiConfig() {
     }
     if (loaded) return;
 
+    m_aiRetryLimit = 2;
     // Migrate the single-agent QSettings values from 1.0.1 into the JSON file.
+    // 1.0.1 wrote its untouched default values on every save, so only migrate
+    // when the user actually stored a custom URL, model or API key.
     QSettings s(QStringLiteral("CHMax"), QStringLiteral("CHMaxEditor"));
     const bool hasLegacy = s.contains(QStringLiteral("ai/baseUrl"))
         || s.contains(QStringLiteral("ai/model"))
         || s.contains(QStringLiteral("ai/apiKey"));
-    AiAgent agent;
-    agent.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    agent.name = QStringLiteral("OpenAI");
-    agent.preset = QStringLiteral("openai");
-    agent.baseUrl = s.value(QStringLiteral("ai/baseUrl"),
-                            QStringLiteral("https://api.openai.com/v1")).toString().trimmed();
-    agent.model = s.value(QStringLiteral("ai/model"),
-                          QStringLiteral("gpt-4o-mini")).toString().trimmed();
-    agent.apiKey = s.value(QStringLiteral("ai/apiKey")).toString().trimmed();
-    agent.enabled = true;
-    m_aiAgents.append(agent);
-    m_aiRetryLimit = 2;
+    const QString legacyBase = s.value(QStringLiteral("ai/baseUrl")).toString().trimmed();
+    const QString legacyModel = s.value(QStringLiteral("ai/model")).toString().trimmed();
+    const QString legacyKey = s.value(QStringLiteral("ai/apiKey")).toString().trimmed();
+    const QString defaultBase = QStringLiteral("https://api.openai.com/v1");
+    const QString defaultModel = QStringLiteral("gpt-4o-mini");
+    const bool customLegacy = !legacyKey.isEmpty()
+        || (!legacyBase.isEmpty() && legacyBase != defaultBase)
+        || (!legacyModel.isEmpty() && legacyModel != defaultModel);
     if (hasLegacy) {
         s.remove(QStringLiteral("ai/baseUrl"));
         s.remove(QStringLiteral("ai/model"));
         s.remove(QStringLiteral("ai/apiKey"));
         s.sync();
     }
+    m_aiAgents.clear();
+    if (customLegacy) {
+        AiAgent agent;
+        agent.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        agent.baseUrl = legacyBase.isEmpty() ? defaultBase : legacyBase;
+        agent.model = legacyModel.isEmpty() ? defaultModel : legacyModel;
+        agent.apiKey = legacyKey;
+        agent.enabled = true;
+        agent.preset = QStringLiteral("custom");
+        for (const AiPresetDef& p : aiPresetDefs()) {
+            const QString presetUrl = QString::fromUtf8(p.baseUrl).trimmed();
+            if (!presetUrl.isEmpty()
+                && presetUrl.compare(agent.baseUrl, Qt::CaseInsensitive) == 0) {
+                agent.preset = QString::fromLatin1(p.id);
+                break;
+            }
+        }
+        agent.name = presetNameForId(agent.preset);
+        if (agent.name.isEmpty()) agent.name = QStringLiteral("AI Agent");
+        m_aiAgents.append(agent);
+    }
+    // A fresh profile intentionally starts with no agents; the user adds one
+    // from the preset dropdown in AI Translation Settings.
     saveAiConfig();
 }
 

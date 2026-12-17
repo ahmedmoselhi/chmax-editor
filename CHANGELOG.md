@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.1 — 2026-12-17
+
+- Do not pre-add a default AI agent on fresh profiles. Legacy 1.0.1
+  settings are migrated only when a custom base URL, model or API key was
+  actually configured; untouched defaults are discarded.
+- Expand the AI agent preset dropdown to 27 entries, prioritising 19
+  free-tier/free-credit translation providers: Google Gemini, Groq, Cerebras,
+  Mistral AI, OpenRouter free models, SambaNova Cloud, NVIDIA NIM, GitHub
+  Models, Cohere, Hugging Face, Cloudflare Workers AI, Zhipu GLM, SiliconFlow,
+  Qwen DashScope, ModelScope, Together AI, Fireworks AI, Nebius AI Studio and
+  Novita AI, followed by paid providers, local Ollama/LM Studio/llama.cpp and
+  Custom.
+- Show a clickable "Create an API key" link for the selected preset and for
+  each configured agent card, opening the provider's API-key page in the
+  browser. Cap the preset dropdown height so the longer list scrolls.
+
 ## 1.1.0 — 2026-12-17
 
 - Refactor AI translation settings for multiple AI agents per session. Agents

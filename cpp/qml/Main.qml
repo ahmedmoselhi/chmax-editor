@@ -647,6 +647,26 @@ ApplicationWindow {
         ToolTip.delay: 500
     }
 
+    component LinkText: Label {
+        id: linkText
+        property string url: ""
+        color: linkMa.containsMouse ? root.cAccentStrong : root.cAccent
+        font.pixelSize: s(10)
+        font.bold: true
+        font.underline: linkMa.containsMouse
+        MouseArea {
+            id: linkMa
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: linkText.url.length > 0
+            cursorShape: linkText.url.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: if (linkText.url.length > 0) Qt.openUrlExternally(linkText.url)
+        }
+        ToolTip.visible: linkMa.containsMouse && linkText.url.length > 0
+        ToolTip.text: linkText.url
+        ToolTip.delay: 500
+    }
+
     component WindowButton: Rectangle {
         id: winBtn
         property string glyph: ""
@@ -817,7 +837,7 @@ ApplicationWindow {
             }
             contentItem: ListView {
                 clip: true
-                implicitHeight: contentHeight
+                implicitHeight: Math.min(contentHeight, root.s(340))
                 model: combo.delegateModel
                 currentIndex: combo.highlightedIndex
                 ScrollIndicator.vertical: ScrollIndicator { }
@@ -2783,6 +2803,7 @@ ApplicationWindow {
                     "baseUrl": String(a.baseUrl || ""),
                     "modelName": String(a.model || ""),
                     "apiKey": String(a.apiKey || ""),
+                    "keyUrl": String(a.keyUrl || keyUrlForPreset(a.preset || "custom")),
                     "agentActive": a.enabled !== false,
                     "testState": "",
                     "testMessage": "",
@@ -2806,17 +2827,38 @@ ApplicationWindow {
             }
             return out
         }
+        function presetById(id) {
+            for (var i = 0; i < presets.length; ++i) {
+                if (String(presets[i].id) === String(id)) return presets[i]
+            }
+            return null
+        }
+        function keyUrlForPreset(id) {
+            var p = presetById(id)
+            return p && p.keyUrl ? String(p.keyUrl) : ""
+        }
         function selectedPreset() {
             if (presets.length === 0 || presetIndex < 0 || presetIndex >= presets.length) return null
             return presets[presetIndex]
+        }
+        function presetKeyUrl() {
+            var p = selectedPreset()
+            return p && p.keyUrl ? String(p.keyUrl) : ""
+        }
+        function presetKeyLinkText() {
+            var p = selectedPreset()
+            if (!p || !p.keyUrl) return ""
+            return "Create an API key for " + String(p.name || "this provider") + " ↗"
         }
         function presetHint() {
             var p = selectedPreset()
             if (!p) return ""
             if (String(p.baseUrl).length === 0)
-                return "Adds a blank agent for any OpenAI-compatible /chat/completions service."
-            return p.baseUrl + " · " + p.model
-                  + (p.requiresKey ? " · API key required" : " · API key optional for local servers")
+                return String(p.note || "Adds a blank agent for any OpenAI-compatible /chat/completions service.")
+            var lines = [String(p.name) + " · " + String(p.baseUrl) + " · " + String(p.model)]
+            if (String(p.note || "").length > 0) lines.push(String(p.note))
+            if (!p.requiresKey) lines.push("API key optional (local server).")
+            return lines.join("\n")
         }
         function addPresetAgent() {
             var p = selectedPreset()
@@ -2828,6 +2870,7 @@ ApplicationWindow {
                 "baseUrl": p.baseUrl,
                 "modelName": p.model,
                 "apiKey": "",
+                "keyUrl": String(p.keyUrl || ""),
                 "agentActive": true,
                 "testState": "",
                 "testMessage": "",
@@ -2909,12 +2952,21 @@ ApplicationWindow {
                     onClicked: aiSettingsDialog.addPresetAgent()
                 }
             }
-            Label {
+            ColumnLayout {
                 Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: root.cMuted
-                font.pixelSize: s(10)
-                text: aiSettingsDialog.presetHint()
+                spacing: s(3)
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: root.cMuted
+                    font.pixelSize: s(10)
+                    text: aiSettingsDialog.presetHint()
+                }
+                LinkText {
+                    visible: aiSettingsDialog.presetKeyUrl().length > 0
+                    text: aiSettingsDialog.presetKeyLinkText()
+                    url: aiSettingsDialog.presetKeyUrl()
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -3055,7 +3107,7 @@ ApplicationWindow {
                                 AppField {
                                     Layout.fillWidth: true
                                     text: baseUrl
-                                    placeholderText: "https://api.openai.com/v1"
+                                    placeholderText: "https://api.example.com/v1"
                                     onTextEdited: aiAgentModel.setProperty(index, "baseUrl", text)
                                 }
                             }
@@ -3067,15 +3119,25 @@ ApplicationWindow {
                                 AppField {
                                     Layout.fillWidth: true
                                     text: modelName
-                                    placeholderText: "gpt-4o-mini"
+                                    placeholderText: "Model name"
                                     onTextEdited: aiAgentModel.setProperty(index, "modelName", text)
                                 }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.preferredWidth: s(190)
+                                Layout.preferredWidth: s(210)
                                 spacing: s(3)
-                                Label { text: "API key"; color: root.cDim; font.pixelSize: s(9) }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: s(5)
+                                    Label { text: "API key"; color: root.cDim; font.pixelSize: s(9) }
+                                    Item { Layout.fillWidth: true }
+                                    LinkText {
+                                        visible: String(keyUrl).length > 0
+                                        text: "Create key ↗"
+                                        url: String(keyUrl)
+                                    }
+                                }
                                 AppField {
                                     Layout.fillWidth: true
                                     text: apiKey
