@@ -5,6 +5,11 @@ on:
     branches:
       - '**'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag to publish; leave empty to create the next incremental release
+        required: false
+        type: string
 
 env:
   QT_VERSION: '6.5.1'
@@ -331,6 +336,17 @@ jobs:
             }
 
             const tags = await github.paginate(github.rest.repos.listTags, { owner, repo, per_page: 100 });
+            const requestedTag = context.payload.inputs?.release_tag?.trim();
+            if (requestedTag) {
+              if (!tags.some(tag => tag.name === requestedTag)) {
+                core.setFailed(`Requested release tag does not exist: "${requestedTag}"`);
+                return;
+              }
+              core.setOutput('tag', requestedTag);
+              console.log(`using existing tag=${requestedTag} for version=${version}`);
+              return;
+            }
+
             const tagPattern = new RegExp(`^${version.replace(/\./g, '\\.')}-(\\d+)$`);
             const suffixes = tags
               .map(tag => tagPattern.exec(tag.name))
