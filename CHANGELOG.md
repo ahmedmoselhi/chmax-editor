@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.4 — 2026-12-17
+
+- Make every dialog resizable, including the translation preview, by
+  moving the bottom-right resize grip into a shared `DialogResizeGrip`
+  component used by the default and custom footers.
+- Add a shared styled scrollbar (`AppScrollBar`) and apply it to every
+  scroll surface: combo popups, sidebar/category list, main table, details
+  panel, AI settings agent list, translation preview list, LyngSat
+  satellite/result views, validate and picon dialogs, the edit dialog, and
+  the form dialogs (satellite, transponder, channel, multistream, T2-MI),
+  whose content is now wrapped in a scroll view.
+- Keep the dialog resize grip from overlapping footer buttons by moving
+  the LyngSat footer buttons further from the right edge.
+
 ## 1.1.3 — 2026-12-17
 
 - Show a visible styled vertical scrollbar on combo-box dropdown menus when

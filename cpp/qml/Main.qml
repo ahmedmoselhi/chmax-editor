@@ -782,6 +782,77 @@ ApplicationWindow {
         }
     }
 
+    component AppScrollBar: ScrollBar {
+        id: appScrollBar
+        property bool forceVisible: false
+        policy: forceVisible ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+        minimumSize: 0.08
+        implicitWidth: orientation === Qt.Vertical ? root.s(9) : 0
+        implicitHeight: orientation === Qt.Horizontal ? root.s(9) : 0
+        padding: root.s(2)
+        contentItem: Rectangle {
+            implicitWidth: appScrollBar.orientation === Qt.Vertical ? root.s(5) : 0
+            implicitHeight: appScrollBar.orientation === Qt.Horizontal ? root.s(5) : 0
+            radius: Math.min(width, height) / 2
+            color: appScrollBar.pressed ? root.cAccent
+                 : appScrollBar.hovered ? root.cAccentStrong
+                 : root.a(root.cAccent, 0.65)
+        }
+        background: Rectangle {
+            radius: Math.min(width, height) / 2
+            color: root.a(root.cText, 0.08)
+        }
+    }
+
+    component DialogResizeGrip: MouseArea {
+        id: dialogResizeGrip
+        property var dialogItem: null
+        objectName: dialogItem && String(dialogItem.objectName).length > 0
+                    ? String(dialogItem.objectName) + "ResizeGrip"
+                    : "dialogResizeGrip"
+        visible: dialogItem ? dialogItem.resizable : false
+        width: s(24)
+        height: s(24)
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        acceptedButtons: Qt.LeftButton
+        hoverEnabled: true
+        preventStealing: true
+        z: 10
+        cursorShape: Qt.SizeFDiagCursor
+        onContainsMouseChanged: resizeGripCanvas.requestPaint()
+        onPressed: function(mouse) {
+            if (!dialogItem) return
+            dialogItem.beginDialogResize(
+                dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed || !dialogItem) return
+            dialogItem.updateDialogResize(
+                dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+        }
+        Canvas {
+            id: resizeGripCanvas
+            anchors.fill: parent
+            enabled: false
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.strokeStyle = dialogResizeGrip.containsMouse
+                        ? root.cAccent : root.cMuted
+                ctx.lineWidth = Math.max(1, root.s(1))
+                for (var i = 0; i < 3; ++i) {
+                    var offset = root.s(4) + i * root.s(3)
+                    ctx.beginPath()
+                    ctx.moveTo(width - offset, height - root.s(2))
+                    ctx.lineTo(width - root.s(2), height - offset)
+                    ctx.stroke()
+                }
+            }
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+        }
+    }
+
     component AppCombo: ComboBox {
         id: combo
         font.pixelSize: s(12)
@@ -848,23 +919,10 @@ ApplicationWindow {
                 implicitHeight: Math.min(contentHeight, root.s(340))
                 model: combo.delegateModel
                 currentIndex: combo.highlightedIndex
-                ScrollBar.vertical: ScrollBar {
+                ScrollBar.vertical: AppScrollBar {
                     id: comboScrollBar
                     policy: comboPopupList.contentHeight > comboPopupList.height
                             ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
-                    contentItem: Rectangle {
-                        implicitWidth: s(5)
-                        implicitHeight: s(24)
-                        radius: width / 2
-                        color: comboScrollBar.pressed ? root.cAccentStrong
-                             : comboScrollBar.hovered ? root.cAccent
-                             : root.a(root.cAccent, 0.60)
-                    }
-                    background: Rectangle {
-                        implicitWidth: s(9)
-                        radius: s(4)
-                        color: root.a(root.cText, 0.07)
-                    }
                 }
             }
         }
@@ -1023,49 +1081,8 @@ ApplicationWindow {
                     onClicked: appDialog.accept()
                 }
             }
-            MouseArea {
-                id: dialogResizeGrip
-                objectName: "dialogResizeGrip"
-                visible: appDialog.resizable
-                width: s(24)
-                height: s(24)
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                acceptedButtons: Qt.LeftButton
-                hoverEnabled: true
-                preventStealing: true
-                z: 10
-                cursorShape: Qt.SizeFDiagCursor
-                onContainsMouseChanged: resizeGripCanvas.requestPaint()
-                onPressed: function(mouse) {
-                    appDialog.beginDialogResize(
-                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
-                }
-                onPositionChanged: function(mouse) {
-                    if (!pressed) return
-                    appDialog.updateDialogResize(
-                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
-                }
-                Canvas {
-                    id: resizeGripCanvas
-                    anchors.fill: parent
-                    enabled: false
-                    onPaint: {
-                        var ctx = getContext("2d")
-                        ctx.strokeStyle = dialogResizeGrip.containsMouse
-                                ? root.cAccent : root.cMuted
-                        ctx.lineWidth = Math.max(1, root.s(1))
-                        for (var i = 0; i < 3; ++i) {
-                            var offset = root.s(4) + i * root.s(3)
-                            ctx.beginPath()
-                            ctx.moveTo(width - offset, height - root.s(2))
-                            ctx.lineTo(width - root.s(2), height - offset)
-                            ctx.stroke()
-                        }
-                    }
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
-                }
+            DialogResizeGrip {
+                dialogItem: appDialog
             }
         }
     }
@@ -1462,12 +1479,7 @@ ApplicationWindow {
                         activeFocusOnTab: true
                         focus: false
                         keyNavigationEnabled: false
-                        ScrollBar.vertical: ScrollBar {
-                            policy: ScrollBar.AsNeeded
-                            minimumSize: 0.08
-                            contentItem: Rectangle { implicitWidth: s(5); radius: 3; color: root.a(root.cMuted, 0.28) }
-                            background: Item { }
-                        }
+                        ScrollBar.vertical: AppScrollBar { }
                         function currentCategoryIndex() {
                             for (var i = 0; i < model.length; i++)
                                 if (model[i].key === controller.category) return i
@@ -2118,19 +2130,9 @@ ApplicationWindow {
                                             currentIndex = 0; selAnchor = 0; controller.selectRows([0])
                                         }
 
-                                        ScrollBar.vertical: ScrollBar {
-                                            id: vbar
-                                            policy: ScrollBar.AlwaysOn
-                                            minimumSize: 0.05
-                                            contentItem: Rectangle { implicitWidth: s(6); radius: 3; color: root.a(root.cMuted, 0.28) }
-                                            background: Item { }
-                                        }
-                                        ScrollBar.horizontal: ScrollBar {
-                                            id: hbar
+                                        ScrollBar.vertical: AppScrollBar { forceVisible: true }
+                                        ScrollBar.horizontal: AppScrollBar {
                                             policy: tableView.contentWidth > tableView.width + 2 ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
-                                            minimumSize: 0.1
-                                            contentItem: Rectangle { implicitHeight: s(6); radius: 3; color: root.a(root.cMuted, 0.28) }
-                                            background: Item { }
                                         }
 
                                         function moveSel(delta, extend) {
@@ -2527,12 +2529,7 @@ ApplicationWindow {
                                     contentWidth: width
                                     contentHeight: inspectorColumn.implicitHeight
                                     boundsBehavior: Flickable.StopAtBounds
-                                    ScrollBar.vertical: ScrollBar {
-                                        policy: ScrollBar.AsNeeded
-                                        minimumSize: 0.15
-                                        contentItem: Rectangle { implicitWidth: s(5); radius: 3; color: root.a(root.cMuted, 0.28) }
-                                        background: Item { }
-                                    }
+                                    ScrollBar.vertical: AppScrollBar { }
 
                                     Column {
                                         id: inspectorColumn
@@ -2772,6 +2769,7 @@ ApplicationWindow {
         contentItem: ScrollView {
             implicitHeight: s(340)
             clip: true
+            ScrollBar.vertical: AppScrollBar { }
             TextArea {
                 text: validateDialog.text
                 readOnly: true
@@ -2790,11 +2788,16 @@ ApplicationWindow {
         title: "Picon filename conversion"
         standardButtons: Dialog.Ok
         preferredWidth: 620
-        contentItem: Label {
-            text: piconConversionDialog.text
-            color: root.cText
-            font.pixelSize: s(11)
-            wrapMode: Text.Wrap
+        contentItem: ScrollView {
+            clip: true
+            ScrollBar.vertical: AppScrollBar { }
+            Label {
+                width: parent.width
+                text: piconConversionDialog.text
+                color: root.cText
+                font.pixelSize: s(11)
+                wrapMode: Text.Wrap
+            }
         }
     }
 
@@ -3041,7 +3044,7 @@ ApplicationWindow {
                 clip: true
                 spacing: s(6)
                 model: aiAgentModel
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: AppScrollBar { }
                 delegate: Rectangle {
                     width: aiAgentList.width - s(10)
                     height: agentCard.implicitHeight + s(20)
@@ -3437,7 +3440,7 @@ ApplicationWindow {
                     clip: true
                     spacing: s(4)
                     model: translateModel
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    ScrollBar.vertical: AppScrollBar { }
                     delegate: Rectangle {
                         width: translateList.width
                         height: s(40)
@@ -3525,6 +3528,9 @@ ApplicationWindow {
                     opacity: enabled ? 1.0 : 0.5
                     onClicked: translateDialog.applyTranslations()
                 }
+            }
+            DialogResizeGrip {
+                dialogItem: translateDialog
             }
         }
     }
@@ -3719,6 +3725,7 @@ ApplicationWindow {
                 implicitHeight: s(140)
                 visible: lyngsatDialog.resultText.length > 0
                 clip: true
+                ScrollBar.vertical: AppScrollBar { }
                 TextArea {
                     text: lyngsatDialog.resultText
                     readOnly: true
@@ -3733,7 +3740,7 @@ ApplicationWindow {
             implicitHeight: s(56)
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
             Row {
-                anchors.right: parent.right; anchors.rightMargin: s(18); anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right; anchors.rightMargin: s(30); anchors.verticalCenter: parent.verticalCenter
                 spacing: s(8)
                 DialogActionButton {
                     text: lyngsatDialog.running ? "Cancel" : "Close"
@@ -3765,6 +3772,9 @@ ApplicationWindow {
                                                          lyngsatDialog.selectedSatelliteIndices())
                     }
                 }
+            }
+            DialogResizeGrip {
+                dialogItem: lyngsatDialog
             }
         }
     }
@@ -3824,7 +3834,7 @@ ApplicationWindow {
                     font.pixelSize: s(11)
                     onToggled: lyngsatDialog.setSatelliteChecked(modelData.index, checked)
                 }
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                ScrollBar.vertical: AppScrollBar { }
             }
         }
     }
@@ -3862,7 +3872,10 @@ ApplicationWindow {
                     implicitHeight: Math.min(root.height * 0.7, 620)
                     clip: true
                     contentWidth: Math.max(availableWidth, editGrid.implicitWidth + s(20))
-                    ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+                    ScrollBar.vertical: AppScrollBar { }
+                    ScrollBar.horizontal: AppScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
                     GridLayout {
                         id: editGrid
                         width: Math.max(parent.width - s(20), s(600))
@@ -3915,8 +3928,13 @@ ApplicationWindow {
         minDialogHeight: s(320)
         function openNew() { isNew = true; name = ""; angle = ""; band = "KU"; open() }
         onAccepted: { controller.addSatellite() }
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+        contentItem: ScrollView {
+            implicitHeight: satForm.implicitHeight
+            clip: true
+            ScrollBar.vertical: AppScrollBar { }
+            GridLayout {
+                id: satForm
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
             Label { HoverHandler { id: paramHover3 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover3.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
             AppField { HoverHandler { id: paramHover4 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover4.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: satDialog.name; onTextEdited: satDialog.name = text }
             Label { HoverHandler { id: paramHover5 } ToolTip.text: root.fieldHelpFor("Angle"); ToolTip.visible: paramHover5.hovered && root.fieldHelpFor("Angle").length > 0; ToolTip.delay: 400; text: "Orbital angle"; color: root.cMuted; font.pixelSize: s(11) }
@@ -3939,6 +3957,7 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+        }
         }
     }
 
@@ -3964,8 +3983,13 @@ ApplicationWindow {
             open()
         }
         onAccepted: controller.addTransponder()
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+        contentItem: ScrollView {
+            implicitHeight: tpForm.implicitHeight
+            clip: true
+            ScrollBar.vertical: AppScrollBar { }
+            GridLayout {
+                id: tpForm
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
             Label { HoverHandler { id: paramHover9 } ToolTip.text: root.fieldHelpFor("SatIndex"); ToolTip.visible: paramHover9.hovered && root.fieldHelpFor("SatIndex").length > 0; ToolTip.delay: 400; text: "Satellite"; color: root.cMuted; font.pixelSize: s(11) }
             AppCombo { HoverHandler { id: paramHover10 }
                 ToolTip.text: root.fieldHelpFor("SatIndex"); ToolTip.visible: paramHover10.hovered && root.fieldHelpFor("SatIndex").length > 0; ToolTip.delay: 400
@@ -3993,6 +4017,7 @@ ApplicationWindow {
             Label { HoverHandler { id: paramHover17 } ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover17.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400; text: "FEC"; color: root.cMuted; font.pixelSize: s(11) }
             AppField { HoverHandler { id: paramHover18 } ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover18.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: tpDialog.fec; onTextEdited: tpDialog.fec = text }
         }
+        }
     }
 
     AppDialog {
@@ -4017,8 +4042,13 @@ ApplicationWindow {
             open()
         }
         onAccepted: controller.addChannel()
-        contentItem: GridLayout {
-            columns: 2; columnSpacing: s(12); rowSpacing: s(10)
+        contentItem: ScrollView {
+            implicitHeight: chForm.implicitHeight
+            clip: true
+            ScrollBar.vertical: AppScrollBar { }
+            GridLayout {
+                id: chForm
+                columns: 2; columnSpacing: s(12); rowSpacing: s(10)
             Label { HoverHandler { id: paramHover19 } ToolTip.text: root.fieldHelpFor("TPIndex"); ToolTip.visible: paramHover19.hovered && root.fieldHelpFor("TPIndex").length > 0; ToolTip.delay: 400; text: "Transponder"; color: root.cMuted; font.pixelSize: s(11) }
             AppCombo { HoverHandler { id: paramHover20 }
                 ToolTip.text: root.fieldHelpFor("TPIndex"); ToolTip.visible: paramHover20.hovered && root.fieldHelpFor("TPIndex").length > 0; ToolTip.delay: 400
@@ -4040,6 +4070,7 @@ ApplicationWindow {
             Label { HoverHandler { id: paramHover27 } ToolTip.text: root.fieldHelpFor("PmtPID"); ToolTip.visible: paramHover27.hovered && root.fieldHelpFor("PmtPID").length > 0; ToolTip.delay: 400; text: "PMT PID"; color: root.cMuted; font.pixelSize: s(11) }
             AppField { HoverHandler { id: paramHover28 } ToolTip.text: root.fieldHelpFor("PmtPID"); ToolTip.visible: paramHover28.hovered && root.fieldHelpFor("PmtPID").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.pmt; onTextEdited: chDialog.pmt = text }
         }
+        }
     }
 
     AppDialog {
@@ -4058,8 +4089,13 @@ ApplicationWindow {
         onAccepted: controller.setMultistream(tpIndex,
             parseInt(pls || "0"), parseInt(msTp || "0"), parseInt(msIsid || "0"),
             parseInt(tsnTp || "0"), parseInt(tsnId || "0"))
-        contentItem: ColumnLayout {
-            spacing: s(10)
+        contentItem: ScrollView {
+            implicitHeight: msForm.implicitHeight
+            clip: true
+            ScrollBar.vertical: AppScrollBar { }
+            ColumnLayout {
+                id: msForm
+                spacing: s(10)
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2; columnSpacing: s(12); rowSpacing: s(10)
@@ -4098,6 +4134,7 @@ ApplicationWindow {
                 }
             }
         }
+        }
     }
 
     AppDialog {
@@ -4116,8 +4153,13 @@ ApplicationWindow {
         minDialogHeight: s(380)
         onAccepted: controller.setT2mi(tpIndex, parseInt(pg || "0"), parseInt(plp || "0"),
                                         parseInt(pid || "0"), enable, applyAll)
-        contentItem: ColumnLayout {
-            spacing: s(10)
+        contentItem: ScrollView {
+            implicitHeight: t2miForm.implicitHeight
+            clip: true
+            ScrollBar.vertical: AppScrollBar { }
+            ColumnLayout {
+                id: t2miForm
+                spacing: s(10)
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2; columnSpacing: s(12); rowSpacing: s(10)
@@ -4146,6 +4188,7 @@ ApplicationWindow {
                 color: root.cMuted
                 font.pixelSize: s(10)
             }
+        }
         }
     }
 
