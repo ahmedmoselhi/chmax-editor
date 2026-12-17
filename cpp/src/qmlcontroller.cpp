@@ -641,7 +641,7 @@ const QVector<AiPresetDef>& aiPresetDefs() {
         {"openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "https://platform.openai.com/api-keys", "Paid API", true, false},
         {"anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "claude-3-5-haiku-latest", "https://console.anthropic.com/settings/keys", "Paid API", true, false},
         {"xai", "xAI Grok", "https://api.x.ai/v1", "grok-3-mini", "https://console.x.ai/", "Paid API (some free credits)", true, false},
-        {"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys", "Low-cost paid API", true, false},
+        {"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-flash", "https://platform.deepseek.com/api_keys", "Low-cost paid API", true, false},
         // Local servers (free, no API key).
         {"ollama", "Ollama (local)", "http://localhost:11434/v1", "llama3.2", "", "Local server — free, no API key", false, false},
         {"lmstudio", "LM Studio (local)", "http://localhost:1234/v1", "local-model", "", "Local server — free, no API key", false, false},

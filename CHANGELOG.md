@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.6 — 2026-12-18
+
+- Update the DeepSeek preset model to `deepseek-flash`, which is available
+  on the current DeepSeek API, instead of the retired `deepseek-chat`.
+
 ## 1.1.5 — 2026-12-18
 
 - Fix the AI settings config path: `ai-agents.json` is now stored directly
