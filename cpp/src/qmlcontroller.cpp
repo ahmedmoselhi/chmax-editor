@@ -619,7 +619,7 @@ const QVector<AiPresetDef>& aiPresetDefs() {
     static const QVector<AiPresetDef> presets = {
         // Services with a free tier or recurring free quota. Keep these first.
         {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "Free tier via Google AI Studio", true, true},
-        {"groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "https://console.groq.com/keys", "Free tier with rate limits", true, true},
+        {"groq", "Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys", "Free tier with rate limits", true, true},
         {"cerebras", "Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "https://cloud.cerebras.ai/", "Free tier with rate limits", true, true},
         {"mistral", "Mistral AI", "https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys", "Free experiment tier", true, true},
         {"openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "https://openrouter.ai/keys", "Free :free models with rate limits", true, true},
