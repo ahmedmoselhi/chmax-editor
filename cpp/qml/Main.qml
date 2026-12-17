@@ -40,6 +40,7 @@ ApplicationWindow {
         interval: 400; repeat: false
         onTriggered: controller.saveWindowGeometry(root.x, root.y, root.width, root.height, root.windowMaximized)
     }
+    ListModel { id: translateModel }
     onVisibilityChanged: if (_geomReady) saveGeomTimer.restart()
 
     // ── Theme tokens ──────────────────────────────────────────────────
@@ -835,6 +836,11 @@ ApplicationWindow {
         property point resizePressPoint
         property real resizePressWidth: 0
         property real resizePressHeight: 0
+        property var closeHandler: null
+        function requestClose() {
+            if (closeHandler) closeHandler()
+            else close()
+        }
         property point movePressPoint
         property real movePressX: 0
         property real movePressY: 0
@@ -948,7 +954,7 @@ ApplicationWindow {
                     tone: dialogCloseMa.containsMouse ? "accent" : ""
                     size: 13
                 }
-                MouseArea { id: dialogCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: appDialog.close() }
+                MouseArea { id: dialogCloseMa; anchors.fill: parent; hoverEnabled: true; onClicked: appDialog.requestClose() }
             }
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: root.cBorderSoft }
         }
@@ -2747,6 +2753,409 @@ ApplicationWindow {
     }
 
     AppDialog {
+        id: aiSettingsDialog
+        objectName: "aiSettingsDialog"
+        title: "AI Translation Settings"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        preferredWidth: 720
+        minDialogWidth: s(560)
+        property string baseUrl: ""
+        property string model: ""
+        property string apiKey: ""
+        property string testMessage: ""
+        property bool testOk: false
+        property bool testing: false
+        onOpened: {
+            baseUrl = controller.aiBaseUrl
+            model = controller.aiModel
+            apiKey = controller.aiApiKey
+            testMessage = ""
+            testOk = false
+            testing = false
+        }
+        onAccepted: controller.saveAiSettings(baseUrl, model, apiKey)
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: root.cMuted
+                font.pixelSize: s(11)
+                text: "Used by Translate Channel Names to Arabic. Enter any OpenAI-compatible chat-completions service: OpenAI, DeepSeek, OpenRouter, Groq, Ollama or LM Studio. The API key is stored in local application settings."
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: s(12)
+                rowSpacing: s(10)
+                Label { text: "Base URL"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField {
+                    Layout.fillWidth: true
+                    text: aiSettingsDialog.baseUrl
+                    placeholderText: "https://api.openai.com/v1"
+                    onTextEdited: aiSettingsDialog.baseUrl = text
+                }
+                Label { text: "Model"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField {
+                    Layout.fillWidth: true
+                    text: aiSettingsDialog.model
+                    placeholderText: "gpt-4o-mini"
+                    onTextEdited: aiSettingsDialog.model = text
+                }
+                Label { text: "API key"; color: root.cMuted; font.pixelSize: s(11) }
+                AppField {
+                    Layout.fillWidth: true
+                    text: aiSettingsDialog.apiKey
+                    echoMode: TextInput.Password
+                    placeholderText: "Leave empty for local servers without authentication"
+                    onTextEdited: aiSettingsDialog.apiKey = text
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: root.cMuted
+                font.pixelSize: s(10)
+                text: "Examples — OpenAI: https://api.openai.com/v1 · gpt-4o-mini\nDeepSeek: https://api.deepseek.com/v1 · deepseek-chat\nOllama: http://localhost:11434/v1 · your installed model"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: s(10)
+                GhostButton {
+                    text: aiSettingsDialog.testing ? "Testing…" : "Test connection"
+                    enabled: !aiSettingsDialog.testing
+                    onClicked: {
+                        aiSettingsDialog.testing = true
+                        aiSettingsDialog.testOk = false
+                        aiSettingsDialog.testMessage = "Testing connection…"
+                        controller.testAiConnection(aiSettingsDialog.baseUrl,
+                                                    aiSettingsDialog.model,
+                                                    aiSettingsDialog.apiKey)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: text.length > 0
+                    text: aiSettingsDialog.testMessage
+                    color: aiSettingsDialog.testing ? root.cMuted
+                         : aiSettingsDialog.testOk ? root.cGood : root.cDanger
+                    font.pixelSize: s(11)
+                }
+            }
+        }
+    }
+
+    AppDialog {
+        id: translateDialog
+        objectName: "translateDialog"
+        title: "Translate Channel Names to Arabic"
+        standardButtons: Dialog.NoButton
+        preferredWidth: 900
+        minDialogWidth: s(640)
+        minDialogHeight: s(460)
+        closePolicy: running ? Popup.NoAutoClose
+                             : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property bool running: false
+        property string statusText: ""
+        property int progressDone: 0
+        property int progressTotal: 0
+        property string errorText: ""
+        property bool hasResults: false
+        property int includedCount: 0
+        property var nameStats: ({total: 0, channels: 0, unique: 0})
+
+        function resetState() {
+            running = false
+            statusText = ""
+            progressDone = 0
+            progressTotal = 0
+            errorText = ""
+            hasResults = false
+            includedCount = 0
+            translateModel.clear()
+            refreshStats()
+        }
+        function refreshStats() {
+            nameStats = controller.nameTranslationStats()
+        }
+        function updateIncludedCount() {
+            var count = 0
+            for (var i = 0; i < translateModel.count; ++i) {
+                var row = translateModel.get(i)
+                if (row.include && String(row.translation || "").trim().length > 0) ++count
+            }
+            includedCount = count
+        }
+        function populateResults(rows) {
+            translateModel.clear()
+            for (var i = 0; i < rows.length; ++i) {
+                translateModel.append({
+                    "original": String(rows[i].name || ""),
+                    "translation": String(rows[i].translation || ""),
+                    "include": true
+                })
+            }
+            hasResults = rows.length > 0
+            updateIncludedCount()
+        }
+        function applyTranslations() {
+            var map = {}
+            var count = 0
+            for (var i = 0; i < translateModel.count; ++i) {
+                var row = translateModel.get(i)
+                if (!row.include) continue
+                var orig = String(row.original || "")
+                var translated = String(row.translation || "").trim()
+                if (orig.length === 0 || translated.length === 0 || translated === orig) continue
+                map[orig] = translated
+                ++count
+            }
+            if (count === 0) return
+            if (controller.applyNameTranslations(map)) translateDialog.close()
+        }
+        onOpened: resetState()
+        onClosed: resetState()
+        closeHandler: function() {
+            if (running) {
+                controller.cancelNameTranslation()
+                running = false
+            }
+            close()
+        }
+        contentItem: ColumnLayout {
+            spacing: s(10)
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: s(8)
+                visible: !translateDialog.hasResults
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: root.cMuted
+                    font.pixelSize: s(11)
+                    text: "Uses your configured OpenAI-compatible AI service to translate English/Latin channel names into Arabic. Names that already contain Arabic are skipped. You can review and edit every translation before applying."
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: s(8)
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: root.cText
+                        font.pixelSize: s(11)
+                        text: "Service: "
+                              + (controller.aiBaseUrl.length > 0 ? controller.aiBaseUrl : "(not configured)")
+                              + " · " + (controller.aiModel.length > 0 ? controller.aiModel : "(no model)")
+                              + (controller.aiApiKey.length > 0 ? "" : " · no API key")
+                    }
+                    GhostButton {
+                        text: "Settings…"
+                        enabled: !translateDialog.running
+                        onClicked: aiSettingsDialog.open()
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: s(11)
+                    color: (translateDialog.nameStats.unique > 0
+                            && controller.aiBaseUrl.length > 0
+                            && controller.aiModel.length > 0) ? root.cMuted : root.cWarn
+                    text: {
+                        if (translateDialog.nameStats.total === 0) return "Load a channel list first."
+                        if (translateDialog.nameStats.unique === 0)
+                            return "No English/Latin channel names were found to translate."
+                        return translateDialog.nameStats.channels + " channels with Latin names ("
+                               + translateDialog.nameStats.unique
+                               + " unique names) will be sent for translation."
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: s(8)
+                visible: translateDialog.running
+                ProgressBar {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: Math.max(1, translateDialog.progressTotal)
+                    value: translateDialog.progressDone
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: root.cMuted
+                    font.pixelSize: s(11)
+                    text: translateDialog.statusText
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                visible: text.length > 0
+                text: translateDialog.errorText
+                color: root.cDanger
+                font.pixelSize: s(11)
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: s(8)
+                visible: translateDialog.hasResults
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: s(8)
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: root.cMuted
+                        font.pixelSize: s(11)
+                        text: translateDialog.includedCount + " of " + translateModel.count
+                              + " names will be applied. Edit any translation below or untick names to skip."
+                    }
+                    GhostButton {
+                        text: "Include all"
+                        onClicked: {
+                            for (var i = 0; i < translateModel.count; ++i)
+                                translateModel.setProperty(i, "include", true)
+                            translateDialog.updateIncludedCount()
+                        }
+                    }
+                    GhostButton {
+                        text: "Exclude all"
+                        onClicked: {
+                            for (var i = 0; i < translateModel.count; ++i)
+                                translateModel.setProperty(i, "include", false)
+                            translateDialog.updateIncludedCount()
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: s(8)
+                    Label {
+                        Layout.preferredWidth: s(64)
+                        text: "Apply"
+                        color: root.cMuted
+                        font.pixelSize: s(10)
+                    }
+                    Label {
+                        Layout.preferredWidth: s(240)
+                        text: "Original name"
+                        color: root.cMuted
+                        font.pixelSize: s(10)
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: "Arabic translation"
+                        color: root.cMuted
+                        font.pixelSize: s(10)
+                    }
+                }
+                ListView {
+                    id: translateList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: s(180)
+                    implicitHeight: s(340)
+                    clip: true
+                    spacing: s(4)
+                    model: translateModel
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    delegate: Rectangle {
+                        width: translateList.width
+                        height: s(40)
+                        radius: s(8)
+                        color: root.a(root.cPanelAlt, 0.55)
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: s(4)
+                            anchors.rightMargin: s(6)
+                            spacing: s(8)
+                            CheckBox {
+                                checked: include
+                                onToggled: {
+                                    translateModel.setProperty(index, "include", checked)
+                                    translateDialog.updateIncludedCount()
+                                }
+                            }
+                            Label {
+                                Layout.preferredWidth: s(240)
+                                text: original
+                                color: root.cMuted
+                                font.pixelSize: s(11)
+                                elide: Text.ElideRight
+                                HoverHandler { id: originalHover }
+                                ToolTip.visible: originalHover.hovered && original.length > 0
+                                ToolTip.text: original
+                                ToolTip.delay: 500
+                            }
+                            AppField {
+                                Layout.fillWidth: true
+                                text: translation
+                                horizontalAlignment: TextInput.AlignRight
+                                onTextEdited: translateModel.setProperty(index, "translation", text)
+                                onEditingFinished: translateDialog.updateIncludedCount()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        footer: Item {
+            implicitHeight: s(56)
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
+            Row {
+                anchors.right: parent.right; anchors.rightMargin: s(30); anchors.verticalCenter: parent.verticalCenter
+                spacing: s(8)
+                DialogActionButton {
+                    visible: translateDialog.running
+                    text: "Cancel translation"
+                    onClicked: controller.cancelNameTranslation()
+                }
+                DialogActionButton {
+                    visible: !translateDialog.running && !translateDialog.hasResults
+                    text: "Close"
+                    onClicked: translateDialog.close()
+                }
+                DialogActionButton {
+                    visible: !translateDialog.running && !translateDialog.hasResults
+                    text: "Start translation"
+                    primary: true
+                    enabled: translateDialog.nameStats.unique > 0
+                             && controller.aiBaseUrl.length > 0
+                             && controller.aiModel.length > 0
+                    opacity: enabled ? 1.0 : 0.5
+                    onClicked: {
+                        translateDialog.errorText = ""
+                        translateDialog.statusText = "Starting…"
+                        translateDialog.progressDone = 0
+                        translateDialog.progressTotal = translateDialog.nameStats.unique
+                        translateDialog.hasResults = false
+                        translateModel.clear()
+                        translateDialog.running = true
+                        controller.startNameTranslation()
+                    }
+                }
+                DialogActionButton {
+                    visible: !translateDialog.running && translateDialog.hasResults
+                    text: "Close"
+                    onClicked: translateDialog.close()
+                }
+                DialogActionButton {
+                    visible: !translateDialog.running && translateDialog.hasResults
+                    text: "Apply translations"
+                    primary: true
+                    enabled: translateDialog.includedCount > 0
+                    opacity: enabled ? 1.0 : 0.5
+                    onClicked: translateDialog.applyTranslations()
+                }
+            }
+        }
+    }
+
+    AppDialog {
         id: lyngsatDialog
         objectName: "lyngsatDialog"
         title: "Download picons from LyngSat"
@@ -3413,6 +3822,9 @@ ApplicationWindow {
         }
         AppMenuItem { text: "Export CSV…"; iconName: "export"; onTriggered: exportDialog.open() }
         AppMenuSeparator { }
+        AppMenuItem { text: "Translate Channel Names to Arabic…"; iconName: "sparkles"; onTriggered: translateDialog.open() }
+        AppMenuItem { text: "AI Translation Settings…"; iconName: "settings"; onTriggered: aiSettingsDialog.open() }
+        AppMenuSeparator { }
         AppMenuItem {
             text: controller.piconFolder.length > 0 ? "Change picons folder…" : "Choose picons folder…"
             iconName: "folder"
@@ -3519,6 +3931,9 @@ ApplicationWindow {
             AppMenuSeparator { }
             AppMenuItem { text: "Multistream Parameters…"; iconName: "multistream"; enabled: controller.mode !== 2; onTriggered: root.openMultistream() }
             AppMenuItem { text: "T2-MI Parameters…"; iconName: "t2mi"; enabled: controller.mode !== 2; onTriggered: root.openT2mi() }
+            AppMenuSeparator { }
+            AppMenuItem { text: "Translate Channel Names to Arabic…"; iconName: "sparkles"; onTriggered: translateDialog.open() }
+            AppMenuItem { text: "AI Translation Settings…"; iconName: "settings"; onTriggered: aiSettingsDialog.open() }
         }
     }
 
@@ -3679,6 +4094,33 @@ ApplicationWindow {
             lyngsatDialog.statusText = (result.error && String(result.error).length > 0)
                     ? "Failed" : (result.cancelled ? "Cancelled" : "Finished")
             root.dataRev++
+        }
+        function onTranslationProgress(done, total, message) {
+            translateDialog.running = true
+            translateDialog.progressDone = done
+            translateDialog.progressTotal = total
+            translateDialog.statusText = message
+        }
+        function onTranslationFinished(rows, error) {
+            translateDialog.running = false
+            translateDialog.errorText = String(error || "")
+            translateDialog.statusText = ""
+            if (translateDialog.progressTotal > 0)
+                translateDialog.progressDone = translateDialog.progressTotal
+            if (rows && rows.length > 0) {
+                translateDialog.populateResults(rows)
+            } else {
+                translateDialog.hasResults = false
+                translateDialog.includedCount = 0
+                translateModel.clear()
+                if (translateDialog.errorText.length === 0)
+                    translateDialog.errorText = "The AI service returned no translations."
+            }
+        }
+        function onAiTestFinished(ok, message) {
+            aiSettingsDialog.testing = false
+            aiSettingsDialog.testOk = ok
+            aiSettingsDialog.testMessage = String(message || "")
         }
         function onDarkChanged() { }
     }

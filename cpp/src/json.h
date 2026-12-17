@@ -80,6 +80,7 @@ struct JObject {
 using JObjectPtr = std::shared_ptr<JObject>;
 
 QVector<JObjectPtr> parseJsonStream(const QString& text, QString* error = nullptr);
+bool parseJsonValue(const QString& text, JValue* value, QString* error = nullptr);
 QString dumpJsonObjects(const QVector<JObjectPtr>& objects, bool bom = false);
 QString dumpJsonObject(const JObjectPtr& object);
 QString formatJsonValue(const JValue& value, int level);

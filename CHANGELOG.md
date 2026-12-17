@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 — 2026-12-17
+
+- Add AI translation of English/Latin channel names to Arabic using any
+  OpenAI-compatible chat-completions service (configurable base URL, model
+  and API key), with connection test, batched progress, an editable preview
+  before applying, and Undo support.
+
 ## 1.0.0 — 2026-12-17
 
 This version resets the project baseline to 1.0.0. The chronological list below

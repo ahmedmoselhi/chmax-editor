@@ -267,6 +267,23 @@ public:
         return objects;
     }
 
+    bool parseSingle(QString* error, JValue* value) {
+        skipSpace();
+        if (m_pos >= m_text.size()) {
+            fail(error, QStringLiteral("Unexpected end of file"));
+            return false;
+        }
+        JValue parsed = parseValue(error);
+        if (error && !error->isEmpty()) return false;
+        skipSpace();
+        if (m_pos != m_text.size()) {
+            fail(error, QStringLiteral("Unexpected trailing content"));
+            return false;
+        }
+        if (value) *value = parsed;
+        return true;
+    }
+
 private:
     QChar peek() const { return m_pos < m_text.size() ? m_text.at(m_pos) : QChar(); }
     bool consume(QChar ch) {
@@ -467,6 +484,12 @@ QVector<JObjectPtr> parseJsonStream(const QString& text, QString* error) {
     if (error) error->clear();
     Parser parser(text);
     return parser.parseStream(error);
+}
+
+bool parseJsonValue(const QString& text, JValue* value, QString* error) {
+    if (error) error->clear();
+    Parser parser(text);
+    return parser.parseSingle(error, value);
 }
 
 QString jsonEscape(const QString& text) {

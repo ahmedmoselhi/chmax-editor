@@ -439,6 +439,164 @@ JValue coerceEditedValue(const JValue* existing, const QVariant& value) {
     return JValue::string(value.toString());
 }
 
+constexpr int kTranslationBatchSize = 80;
+
+bool hasArabicScript(const QString& text) {
+    for (const QChar ch : text) {
+        const ushort u = ch.unicode();
+        if ((u >= 0x0600 && u <= 0x06ff) || (u >= 0x0750 && u <= 0x077f)
+            || (u >= 0x08a0 && u <= 0x08ff) || (u >= 0xfb50 && u <= 0xfdff)
+            || (u >= 0xfe70 && u <= 0xfeff))
+            return true;
+    }
+    return false;
+}
+
+bool isTranslatableChannelName(const QString& name) {
+    if (name.trimmed().isEmpty() || hasArabicScript(name)) return false;
+    for (const QChar ch : name) {
+        const ushort u = ch.unicode();
+        if ((u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z')) return true;
+    }
+    return false;
+}
+
+QUrl chatEndpoint(const QString& base) {
+    QString b = base.trimmed();
+    while (b.endsWith('/')) b.chop(1);
+    if (b.isEmpty()) return {};
+    if (b.endsWith(QStringLiteral("/chat/completions"))) return QUrl(b);
+    const QUrl parsed(b);
+    if (!parsed.isValid() || parsed.scheme().isEmpty()) return {};
+    if (parsed.path().isEmpty() || parsed.path() == QStringLiteral("/"))
+        b += QStringLiteral("/v1");
+    return QUrl(b + QStringLiteral("/chat/completions"));
+}
+
+QByteArray chatRequestBody(const QString& model, const QString& systemPrompt,
+                           const QString& userPrompt) {
+    const QString body =
+        QStringLiteral("{\n  \"model\": ") + jsonEscape(model)
+        + QStringLiteral(",\n  \"temperature\": 0,\n  \"messages\": [\n")
+        + QStringLiteral("    {\"role\": \"system\", \"content\": ")
+        + jsonEscape(systemPrompt) + QStringLiteral("},\n")
+        + QStringLiteral("    {\"role\": \"user\", \"content\": ")
+        + jsonEscape(userPrompt) + QStringLiteral("}\n  ]\n}");
+    return body.toUtf8();
+}
+
+QString apiErrorMessage(const QByteArray& body, const QString& fallback) {
+    QString parseError;
+    const QVector<JObjectPtr> objects = parseJsonStream(QString::fromUtf8(body), &parseError);
+    if (parseError.isEmpty() && !objects.isEmpty() && objects.first()) {
+        const JValue* error = objects.first()->get(QStringLiteral("error"));
+        if (error) {
+            QString message;
+            if (error->isObject() && error->object())
+                message = error->object()->string(QStringLiteral("message"));
+            else if (error->isString())
+                message = error->toString();
+            if (!message.isEmpty()) return message;
+        }
+    }
+    const QString trimmed = QString::fromUtf8(body).trimmed();
+    return trimmed.isEmpty() ? fallback : trimmed.left(240);
+}
+
+QString chatCompletionContent(const QByteArray& body, QString* error) {
+    QString parseError;
+    const QVector<JObjectPtr> objects = parseJsonStream(QString::fromUtf8(body), &parseError);
+    if (!parseError.isEmpty() || objects.isEmpty() || !objects.first()) {
+        if (error) *error = QStringLiteral("The AI service returned invalid JSON.");
+        return {};
+    }
+    const JObjectPtr root = objects.first();
+    const JValue* choices = root->get(QStringLiteral("choices"));
+    if (!choices || !choices->isArray() || choices->items().isEmpty()) {
+        if (error) *error = apiErrorMessage(body, QStringLiteral("The AI response did not contain any choices."));
+        return {};
+    }
+    const JValue& first = choices->items().first();
+    if (!first.isObject() || !first.object()) {
+        if (error) *error = QStringLiteral("The AI response choice was malformed.");
+        return {};
+    }
+    const JValue* message = first.object()->get(QStringLiteral("message"));
+    if (!message || !message->isObject() || !message->object()) {
+        if (error) *error = QStringLiteral("The AI response did not contain a message.");
+        return {};
+    }
+    const JValue* content = message->object()->get(QStringLiteral("content"));
+    if (!content) {
+        if (error) *error = QStringLiteral("The AI response message was empty.");
+        return {};
+    }
+    if (content->isString()) return content->toString();
+    if (content->isArray()) {
+        QString out;
+        for (const JValue& part : content->items()) {
+            if (part.isString()) {
+                out += part.toString();
+            } else if (part.isObject() && part.object()) {
+                const QString type = part.object()->string(QStringLiteral("type"));
+                if (type.isEmpty() || type == QStringLiteral("text")
+                    || type == QStringLiteral("output_text"))
+                    out += part.object()->string(QStringLiteral("text"));
+            }
+        }
+        return out;
+    }
+    if (error) *error = QStringLiteral("The AI response message did not contain text.");
+    return {};
+}
+
+QString stripMarkdownFence(QString text) {
+    text = text.trimmed();
+    if (text.startsWith(QStringLiteral("```"))) {
+        const int newline = text.indexOf('\n');
+        text = newline >= 0 ? text.mid(newline + 1) : text.mid(3);
+        text = text.trimmed();
+        if (text.endsWith(QStringLiteral("```"))) text.chop(3);
+        text = text.trimmed();
+    }
+    return text;
+}
+
+bool parseNameTranslations(const QString& content, int expectedCount,
+                           QVector<QString>* translations, QString* error) {
+    QString text = stripMarkdownFence(content);
+    const int start = text.indexOf('[');
+    const int end = text.lastIndexOf(']');
+    if (start < 0 || end <= start) {
+        if (error) *error = QStringLiteral("The AI reply did not contain a JSON array of translations.");
+        return false;
+    }
+    text = text.mid(start, end - start + 1);
+    JValue value;
+    QString parseError;
+    if (!parseJsonValue(text, &value, &parseError) || !value.isArray()) {
+        const QString reason = parseError.isEmpty() ? QStringLiteral("unexpected JSON type") : parseError;
+        if (error) *error = QStringLiteral("The AI reply was not a valid JSON array (%1).").arg(reason);
+        return false;
+    }
+    const auto& items = value.items();
+    if (items.size() != expectedCount) {
+        if (error) *error = QStringLiteral("The AI returned %1 translations for %2 names.")
+            .arg(items.size()).arg(expectedCount);
+        return false;
+    }
+    translations->clear();
+    translations->reserve(items.size());
+    for (const JValue& item : items) {
+        if (!item.isString()) {
+            if (error) *error = QStringLiteral("The AI reply array contained a non-text value.");
+            return false;
+        }
+        translations->append(item.toString());
+    }
+    return true;
+}
+
 QmlController::DocState makeEmptyState() {
     QmlController::DocState state;
     state.doc = ChlDocument::empty();
@@ -471,6 +629,10 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     // install has no default folder and is asked once on first launch.
     m_piconFolderConfigured = s.value(QStringLiteral("picons/configured"), false).toBool()
         || !m_piconFolder.isEmpty();
+    m_aiBaseUrl = s.value(QStringLiteral("ai/baseUrl"),
+                          QStringLiteral("https://api.openai.com/v1")).toString();
+    m_aiModel = s.value(QStringLiteral("ai/model"), QStringLiteral("gpt-4o-mini")).toString();
+    m_aiApiKey = s.value(QStringLiteral("ai/apiKey")).toString();
     rebuildPiconIndex();
 
     m_settingsSaveTimer.setSingleShot(true);
@@ -1340,6 +1502,9 @@ void QmlController::saveSettings() const {
     s.setValue(QStringLiteral("layout/summaryHeight"), m_summaryHeight);
     s.setValue(QStringLiteral("picons/folder"), m_piconFolder);
     s.setValue(QStringLiteral("picons/configured"), m_piconFolderConfigured);
+    s.setValue(QStringLiteral("ai/baseUrl"), m_aiBaseUrl);
+    s.setValue(QStringLiteral("ai/model"), m_aiModel);
+    s.setValue(QStringLiteral("ai/apiKey"), m_aiApiKey);
 }
 
 void QmlController::setDark(bool dark) {
@@ -2163,3 +2328,310 @@ void QmlController::sortChannels(const QString& mode) {
 }
 
 // Signals needed
+
+// ── AI name translation ───────────────────────────────────────────────
+void QmlController::saveAiSettings(const QString& baseUrl, const QString& model,
+                                   const QString& apiKey) {
+    const QString nextBase = baseUrl.trimmed();
+    const QString nextModel = model.trimmed();
+    const QString nextKey = apiKey.trimmed();
+    if (nextBase == m_aiBaseUrl && nextModel == m_aiModel && nextKey == m_aiApiKey) return;
+    m_aiBaseUrl = nextBase;
+    m_aiModel = nextModel;
+    m_aiApiKey = nextKey;
+    saveSettings();
+    emit aiSettingsChanged();
+}
+
+void QmlController::testAiConnection(const QString& baseUrl, const QString& model,
+                                     const QString& apiKey) {
+    if (m_aiTestReply) {
+        QNetworkReply* previous = m_aiTestReply;
+        m_aiTestReply = nullptr;
+        disconnect(previous, nullptr, this, nullptr);
+        previous->abort();
+        previous->deleteLater();
+    }
+    const QUrl endpoint = chatEndpoint(baseUrl);
+    const QString trimmedModel = model.trimmed();
+    if (!endpoint.isValid() || endpoint.scheme().isEmpty()) {
+        emit aiTestFinished(false,
+            tr("Enter a valid base URL (for example https://api.openai.com/v1)."));
+        return;
+    }
+    if (trimmedModel.isEmpty()) {
+        emit aiTestFinished(false, tr("Enter a model name."));
+        return;
+    }
+    if (!m_network) m_network = new QNetworkAccessManager(this);
+
+    QNetworkRequest request(endpoint);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Accept", "application/json");
+    const QString key = apiKey.trimmed();
+    if (!key.isEmpty())
+        request.setRawHeader("Authorization", QByteArray("Bearer ") + key.toUtf8());
+    const QByteArray body = chatRequestBody(trimmedModel,
+        QStringLiteral("You are a connection test. Reply with the single word OK and nothing else."),
+        QStringLiteral("OK"));
+    QNetworkReply* reply = m_network->post(request, body);
+    m_aiTestReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, trimmedModel] {
+        if (reply != m_aiTestReply) { reply->deleteLater(); return; }
+        m_aiTestReply = nullptr;
+        const QByteArray payload = reply->readAll();
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QNetworkReply::NetworkError netError = reply->error();
+        const QString netErrorText = reply->errorString();
+        reply->deleteLater();
+        if (netError != QNetworkReply::NoError || status >= 400) {
+            const QString fallback = status > 0
+                ? tr("HTTP %1").arg(status)
+                : (netErrorText.isEmpty() ? tr("Network error") : netErrorText);
+            emit aiTestFinished(false, apiErrorMessage(payload, fallback));
+            return;
+        }
+        QString parseError;
+        const QString content = chatCompletionContent(payload, &parseError);
+        if (!parseError.isEmpty()) {
+            emit aiTestFinished(false, parseError);
+            return;
+        }
+        QString preview = content.trimmed();
+        preview.replace('\n', ' ');
+        if (preview.size() > 40) preview = preview.left(40) + QStringLiteral("…");
+        QString message = tr("Connected to %1").arg(trimmedModel);
+        if (!preview.isEmpty()) message += tr(" — reply: %1").arg(preview);
+        emit aiTestFinished(true, message);
+    });
+}
+
+QVariantMap QmlController::nameTranslationStats() {
+    QVariantMap out;
+    int total = 0;
+    int channels = 0;
+    QSet<QString> unique;
+    const DocState* state = current();
+    if (state && state->doc) {
+        for (const JObjectPtr& channel : state->doc->channels) {
+            if (!channel) continue;
+            ++total;
+            const QString name = channel->string(QStringLiteral("Name"));
+            if (!isTranslatableChannelName(name)) continue;
+            ++channels;
+            unique.insert(name);
+        }
+    }
+    out[QStringLiteral("total")] = total;
+    out[QStringLiteral("channels")] = channels;
+    out[QStringLiteral("unique")] = unique.size();
+    return out;
+}
+
+void QmlController::startNameTranslation() {
+    if (m_translateRunning) return;
+    const QUrl endpoint = chatEndpoint(m_aiBaseUrl);
+    if (!endpoint.isValid() || endpoint.scheme().isEmpty()) {
+        emit translationFinished(QVariantList(),
+            tr("Configure a valid AI base URL first (for example https://api.openai.com/v1)."));
+        return;
+    }
+    if (m_aiModel.trimmed().isEmpty()) {
+        emit translationFinished(QVariantList(), tr("Configure an AI model name first."));
+        return;
+    }
+    const DocState* state = current();
+    if (!state || !state->doc || state->doc->channels.isEmpty()) {
+        emit translationFinished(QVariantList(),
+            tr("Load a channel list with channels before translating names."));
+        return;
+    }
+
+    m_translateDoc = state->doc;
+    m_translateTargets.clear();
+    m_translateUniqueNames.clear();
+    QSet<QString> seen;
+    for (const JObjectPtr& channel : state->doc->channels) {
+        if (!channel) continue;
+        const QString name = channel->string(QStringLiteral("Name"));
+        if (!isTranslatableChannelName(name)) continue;
+        m_translateTargets.append({channel, name});
+        if (!seen.contains(name)) {
+            seen.insert(name);
+            m_translateUniqueNames.append(name);
+        }
+    }
+    if (m_translateUniqueNames.isEmpty()) {
+        m_translateDoc.reset();
+        m_translateTargets.clear();
+        emit translationFinished(QVariantList(),
+            tr("No English/Latin channel names were found to translate."));
+        return;
+    }
+
+    m_translateRunning = true;
+    m_translateCancelled = false;
+    m_translateTranslations = QVector<QString>(m_translateUniqueNames.size());
+    m_translateNextIndex = 0;
+    m_translateDoneCount = 0;
+    m_translateTotal = m_translateUniqueNames.size();
+    emit translationProgress(0, m_translateTotal,
+                             tr("Translating %1 unique names to Arabic…").arg(m_translateTotal));
+    sendTranslationBatch();
+}
+
+void QmlController::cancelNameTranslation() {
+    if (!m_translateRunning) return;
+    m_translateCancelled = true;
+    if (m_translateReply) {
+        QNetworkReply* reply = m_translateReply;
+        m_translateReply = nullptr;
+        disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+    }
+    finishTranslation(tr("Translation cancelled."));
+}
+
+void QmlController::sendTranslationBatch() {
+    if (!m_translateRunning) return;
+    if (m_translateNextIndex >= m_translateTotal) {
+        finishTranslation(QString());
+        return;
+    }
+    if (!m_network) m_network = new QNetworkAccessManager(this);
+
+    const int end = qMin(m_translateTotal, m_translateNextIndex + kTranslationBatchSize);
+    QString namesJson = QStringLiteral("[");
+    for (int i = m_translateNextIndex; i < end; ++i) {
+        if (i > m_translateNextIndex) namesJson += QStringLiteral(", ");
+        namesJson += jsonEscape(m_translateUniqueNames.at(i));
+    }
+    namesJson += QLatin1Char(']');
+
+    const QString systemPrompt = QStringLiteral(
+        "You translate satellite TV channel names into Arabic for a receiver channel list.\n"
+        "Rules:\n"
+        "- Translate the channel name into natural, concise Arabic.\n"
+        "- Keep numbers, punctuation and symbols (+, |, /, \\, -, &, parentheses) unchanged.\n"
+        "- Keep technical quality tags (HD, FHD, UHD, 4K, SD, HEVC) unchanged.\n"
+        "- Keep brand names and proper nouns that are not normally translated (e.g. beIN, MBC, Netflix) unchanged.\n"
+        "- Do not add explanations, notes, or quotation marks.\n"
+        "- Return ONLY a valid JSON array of strings: one Arabic translation per input name, in the same order.");
+    const QString userPrompt =
+        QStringLiteral("Translate these %1 channel names to Arabic. Return only a JSON array of %1 strings in the same order:\n")
+            .arg(end - m_translateNextIndex) + namesJson;
+
+    QNetworkRequest request(chatEndpoint(m_aiBaseUrl));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Accept", "application/json");
+    const QString key = m_aiApiKey.trimmed();
+    if (!key.isEmpty())
+        request.setRawHeader("Authorization", QByteArray("Bearer ") + key.toUtf8());
+    const QByteArray body = chatRequestBody(m_aiModel.trimmed(), systemPrompt, userPrompt);
+    QNetworkReply* reply = m_network->post(request, body);
+    m_translateReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (reply != m_translateReply) { reply->deleteLater(); return; }
+        m_translateReply = nullptr;
+        onTranslationReply(reply);
+    });
+}
+
+void QmlController::onTranslationReply(QNetworkReply* reply) {
+    const QByteArray payload = reply->readAll();
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QNetworkReply::NetworkError netError = reply->error();
+    const QString netErrorText = reply->errorString();
+    reply->deleteLater();
+    if (!m_translateRunning) return;
+    if (m_translateCancelled) {
+        finishTranslation(tr("Translation cancelled."));
+        return;
+    }
+    if (netError != QNetworkReply::NoError || status >= 400) {
+        const QString fallback = status > 0
+            ? tr("HTTP %1").arg(status)
+            : (netErrorText.isEmpty() ? tr("Network error") : netErrorText);
+        finishTranslation(apiErrorMessage(payload, fallback));
+        return;
+    }
+
+    QString error;
+    const QString content = chatCompletionContent(payload, &error);
+    if (!error.isEmpty()) {
+        finishTranslation(error);
+        return;
+    }
+    const int expected = qMin(m_translateTotal, m_translateNextIndex + kTranslationBatchSize)
+        - m_translateNextIndex;
+    QVector<QString> translations;
+    if (!parseNameTranslations(content, expected, &translations, &error)) {
+        finishTranslation(error);
+        return;
+    }
+    for (int i = 0; i < translations.size(); ++i)
+        m_translateTranslations[m_translateNextIndex + i] = translations.at(i);
+    m_translateNextIndex += translations.size();
+    m_translateDoneCount = m_translateNextIndex;
+    emit translationProgress(m_translateDoneCount, m_translateTotal,
+                             tr("Translated %1 of %2 unique names…")
+                                 .arg(m_translateDoneCount).arg(m_translateTotal));
+    sendTranslationBatch();
+}
+
+void QmlController::finishTranslation(const QString& error) {
+    m_translateRunning = false;
+    m_translateCancelled = false;
+    if (m_translateReply) {
+        QNetworkReply* reply = m_translateReply;
+        m_translateReply = nullptr;
+        disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+    }
+    QVariantList rows;
+    const int count = qMin(m_translateUniqueNames.size(), m_translateTranslations.size());
+    for (int i = 0; i < count; ++i) {
+        if (m_translateTranslations.at(i).trimmed().isEmpty()) continue;
+        QVariantMap row;
+        row[QStringLiteral("name")] = m_translateUniqueNames.at(i);
+        row[QStringLiteral("translation")] = m_translateTranslations.at(i);
+        rows.append(row);
+    }
+    if (rows.isEmpty() && !error.isEmpty()) {
+        m_translateTargets.clear();
+        m_translateDoc.reset();
+    }
+    emit translationFinished(rows, error);
+}
+
+bool QmlController::applyNameTranslations(const QVariantMap& translations) {
+    DocState* state = current();
+    if (!state || !state->controller || !state->doc || !m_translateDoc
+        || state->doc.get() != m_translateDoc.get()) {
+        emit errorOccurred(tr("The translated channel list is no longer active."));
+        return false;
+    }
+    QVector<QPair<JObjectPtr, QVector<QPair<QString, JValue>>>> edits;
+    for (const auto& target : m_translateTargets) {
+        const JObjectPtr& object = target.first;
+        const QString& original = target.second;
+        if (!object || object->string(QStringLiteral("Name")) != original) continue;
+        const auto it = translations.constFind(original);
+        if (it == translations.constEnd()) continue;
+        const QString translated = it.value().toString().trimmed();
+        if (translated.isEmpty() || translated == original) continue;
+        QVector<QPair<QString, JValue>> updates;
+        updates.append({QStringLiteral("Name"), jv(translated)});
+        edits.append({object, updates});
+    }
+    if (edits.isEmpty()) {
+        emit errorOccurred(tr("No translated names were selected to apply."));
+        return false;
+    }
+    state->controller->editObjects(edits, tr("Translate names to Arabic"));
+    m_translateTargets.clear();
+    m_translateDoc.reset();
+    return true;
+}
