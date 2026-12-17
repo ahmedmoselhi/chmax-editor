@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.7 — 2026-12-18
+
+- Update the Google Gemini preset model to `gemini-3.5-flash-lite`, the
+  official replacement for the deprecated `gemini-2.5-flash`.
+- Add two more free-tier Gemini presets: `gemini-hydrogen`
+  (`gemini-4-hydrogen`) and `gemini-flash` (`gemini-3.8-flash`).
+
 ## 1.1.6 — 2026-12-18
 
 - Update the DeepSeek preset model to `deepseek-flash`, which is available

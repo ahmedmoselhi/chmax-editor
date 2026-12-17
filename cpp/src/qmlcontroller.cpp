@@ -618,7 +618,9 @@ struct AiPresetDef {
 const QVector<AiPresetDef>& aiPresetDefs() {
     static const QVector<AiPresetDef> presets = {
         // Services with a free tier or recurring free quota. Keep these first.
-        {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "https://aistudio.google.com/apikey", "Free tier via Google AI Studio", true, true},
+        {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite", "https://aistudio.google.com/apikey", "Free tier via Google AI Studio", true, true},
+        {"gemini-hydrogen", "Google Gemini 4 Hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-4-hydrogen", "https://aistudio.google.com/apikey", "Free tier", true, true},
+        {"gemini-flash", "Google Gemini 3.8 Flash", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash", "https://aistudio.google.com/apikey", "Free tier", true, true},
         {"groq", "Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "https://console.groq.com/keys", "Free tier with rate limits", true, true},
         {"cerebras", "Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "https://cloud.cerebras.ai/", "Free tier with rate limits", true, true},
         {"mistral", "Mistral AI", "https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys", "Free experiment tier", true, true},
