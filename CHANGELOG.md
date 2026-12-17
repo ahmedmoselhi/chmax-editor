@@ -1,0 +1,88 @@
+# Changelog
+
+## 1.0.0 — 2026-12-17
+
+This version resets the project baseline to 1.0.0. The chronological list below
+covers every commit from the initial commit through the Windows dialog and
+installer fixes.
+
+### 2026-12-03
+
+- `216ee3d` — Modernize CHMax QML editor
+
+### 2026-12-04
+
+- `1eff106` — Fix multistream/T2-MI handling and improve editor UI
+- `413c23b` — Fix channel sorting refresh, add sort options, polish UI
+- `ee0011b` — Ignore leading spaces when sorting channels alphabetically
+- `0a728ea` — Add Windows/Linux release packaging and fix cross-platform file dialogs
+
+### 2026-12-05
+
+- `5bc652e` — Update actions to latest versions; add workflow-runs cleanup
+- `af69b53` — Set tag_name for softprops/action-gh-release v3 (requires a tag)
+- `a03be2c` — Automatic tag creation (target_commitish); cleanup workflow manual trigger only
+- `5580bdd` — AppImage: fix AppStream metadata, appstreamcli, and valid PNG .DirIcon
+- `24df3b9` — Fix .deb basedir: package payload under ./usr with root ownership
+- `ac75959` — AppStream: reverse-DNS component id, homepage, developer, content rating, and metainfo filename
+- `21b249b` — Automatic incremental tag creation
+- `44bdb24` — Fix app launch QML and menu icon
+- `ae2ed06` — Fix Windows “no Qt platform plugin” in portable and setup builds
+- `580ba94` — Trigger Release on push to any branch (not tags) and workflow_dispatch
+- `f4c9377` — Rebuild the UI shell with Prism-inspired graphics
+- `7d2c932` — Refresh inspector header when selection changes
+- `c067277` — Add status-bar scale slider and increase the default scale
+- `ad9cdb0` — Move tools into a menu and widen the scale range
+- `d06c6d4` — Run under Wine and Bottles
+- `81bb573` — Fix MSVC build and smoke-test the shipped layout
+- `cad5c13` — Bundle the MSVC runtime explicitly
+- `15916cd` — Add version.txt-driven versioning and set version to 1.0.1
+- `d148cf7` — Make the Windows installer work without MUI2.nsi
+- `0fe011b` — Remove unsupported UninstallPage usage from CI NSIS
+- `23c7a4e` — Add resizable details and summary panels, hide the Windows console, and set version to 1.0.2
+- `66d24f6` — Refine resizable panels, shortcut icon, and version 1.0.3
+- `1b04ce0` — Fix details-panel resize direction, spacing, and horizontal scrolling; add Windows icon and version 1.0.4
+- `c828ee5` — Use SW_SHOWNORMAL for NSIS shortcuts
+- `0c1b7ef` — Revise validation logic
+
+### 2026-12-06
+
+- `bdd8212` — Fix favourite channel matching
+- `dad77b5` — Polish installer and validation
+- `8267ed3` — Fix mode summary and incremental release tags
+- `11de0d1` — Bundle Qt in Linux packages and set version to 1.0.5
+- `9b1eaa8` — Fix Linux bundle QML and Wayland loading
+
+### 2026-12-14
+
+- `b8bc735` — Add receiver picon support
+- `3e1fa50` — Add Enigma2 picon conversion
+
+### 2026-12-15
+
+- `9dfc07b` — Fix CHMax/Forever picon naming convention
+- `27e0843` — Add LyngSat picon download
+- `0458e4f` — Skip placeholder images served by LyngSat
+- `29afda3` — Make dialogs resizable and fix clipping at high UI scales
+- `ade415f` — Add picon summary count and set version to 1.1.0
+- `ce3dfee` — Fix LyngSat page-key formatting for Qt 6.5
+- `9e1b93a` — Fix packaged DEB and RPM runtime consistency
+- `1a7e7cb` — Make packaged builds use consistent Qt file dialogs
+- `0270be9` — Set version to 1.1.1
+- `9729474` — Use explicit Qt file dialogs in packaged builds
+- `a203600` — Fix native file dialogs in DEB builds through the desktop portal
+- `8e5880b` — Package DEB and RPM builds against system Qt for consistent behavior
+- `4fbc71b` — Add QML module packages to DEB and RPM builds
+- `ca71c84` — Install the full core QML module set in DEB and RPM builds
+- `9ecdea6` — Copy AppStream metadata for AppImage linting
+- `2c6f2b3` — Rename the desktop file to match the AppStream component ID
+
+### 2026-12-16
+
+- `10e078d` — Reduce Windows setup startup delay and add the first-run picons-folder prompt
+- `d4aaece` — Add hover tooltips to edit-dialog parameters
+
+### 2026-12-17
+
+- `0664b34` — Fix Windows dialog resizing and installer startup
+- Reset the application version to 1.0.0 and establish this changelog as the new baseline.
