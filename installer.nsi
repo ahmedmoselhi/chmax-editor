@@ -2,7 +2,7 @@
 !ifdef VERSION
   !define APP_VERSION "${VERSION}"
 !else
-  !define APP_VERSION "1.0.4"
+  !define APP_VERSION "1.1.10"
 !endif
 
 Name "CHMax Editor ${APP_VERSION}"
@@ -12,11 +12,11 @@ OutFile "dist\CHMaxEditor-Setup-${APP_VERSION}-x64.exe"
 Icon "cpp\assets\chmax.ico"
 InstallDir "$PROGRAMFILES64\CHMax Editor"
 RequestExecutionLevel admin
-# Non-solid LZMA and no forced CRC pre-check: /SOLID plus CRCCheck force made
-# the setup decompress and CRC-scan the whole multi-hundred-MB Qt payload
-# before showing its first page, causing a long delay after clicking it.
-# Per-file CRCs are still verified during extraction (the default).
+# Non-solid compression keeps setup from needing to decompress the full Qt
+# payload before extraction. Disable NSIS's whole-installer CRC scan as well;
+# it reads every embedded byte before showing the first page.
 SetCompressor lzma
+CRCCheck off
 BrandingText "CHMax Editor"
 
 !include "LogicLib.nsh"

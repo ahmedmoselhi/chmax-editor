@@ -835,6 +835,26 @@ ApplicationWindow {
         property point resizePressPoint
         property real resizePressWidth: 0
         property real resizePressHeight: 0
+        property point movePressPoint
+        property real movePressX: 0
+        property real movePressY: 0
+        function beginDialogMove(overlayPoint) {
+            movePressPoint = overlayPoint
+            var topLeft = appDialogBg.mapToItem(Overlay.overlay, 0, 0)
+            anchors.centerIn = null
+            x = topLeft.x
+            y = topLeft.y
+            movePressX = x
+            movePressY = y
+        }
+        function updateDialogMove(overlayPoint) {
+            var overlay = Overlay.overlay
+            if (!overlay) return
+            var maxX = Math.max(0, overlay.width - width)
+            var maxY = Math.max(0, overlay.height - height)
+            x = Math.max(0, Math.min(maxX, movePressX + overlayPoint.x - movePressPoint.x))
+            y = Math.max(0, Math.min(maxY, movePressY + overlayPoint.y - movePressPoint.y))
+        }
         function beginDialogResize(overlayPoint) {
             resizePressPoint = overlayPoint
             resizePressWidth = width
@@ -888,52 +908,26 @@ ApplicationWindow {
             border.color: root.cBorder
             border.width: 1
             clip: true
-            MouseArea {
-                id: dialogResizeGrip
-                objectName: "dialogResizeGrip"
-                visible: appDialog.resizable
-                width: s(24)
-                height: s(24)
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                hoverEnabled: true
-                cursorShape: Qt.SizeFDiagCursor
-                onContainsMouseChanged: resizeGripCanvas.requestPaint()
-                onPressed: function(mouse) {
-                    appDialog.beginDialogResize(
-                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
-                }
-                onPositionChanged: function(mouse) {
-                    if (!pressed) return
-                    appDialog.updateDialogResize(
-                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
-                }
-                Canvas {
-                    id: resizeGripCanvas
-                    anchors.fill: parent
-                    enabled: false
-                    onPaint: {
-                        var ctx = getContext("2d")
-                        ctx.strokeStyle = dialogResizeGrip.containsMouse
-                                ? root.cAccent : root.cMuted
-                        ctx.lineWidth = Math.max(1, root.s(1))
-                        // Keep the lines inside the bottom padding strip so
-                        // footer buttons can never cover the whole grip.
-                        for (var i = 0; i < 3; ++i) {
-                            var offset = root.s(4) + i * root.s(3)
-                            ctx.beginPath()
-                            ctx.moveTo(width - offset, height - root.s(2))
-                            ctx.lineTo(width - root.s(2), height - offset)
-                            ctx.stroke()
-                        }
-                    }
-                    onWidthChanged: requestPaint()
-                    onHeightChanged: requestPaint()
-                }
-            }
         }
         header: Item {
             implicitHeight: s(48)
+            MouseArea {
+                id: dialogMoveArea
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                onPressed: function(mouse) {
+                    appDialog.beginDialogMove(
+                        dialogMoveArea.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    appDialog.updateDialogMove(
+                        dialogMoveArea.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+                }
+            }
             Label {
                 anchors.left: parent.left; anchors.leftMargin: s(4)
                 anchors.verticalCenter: parent.verticalCenter
@@ -960,9 +954,10 @@ ApplicationWindow {
         }
         footer: Item {
             implicitHeight: s(56)
+            z: 10
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: root.cBorderSoft }
             Row {
-                anchors.right: parent.right; anchors.rightMargin: s(18); anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right; anchors.rightMargin: s(30); anchors.verticalCenter: parent.verticalCenter
                 spacing: s(8)
                 DialogActionButton {
                     visible: (appDialog.standardButtons & Dialog.Cancel) === Dialog.Cancel
@@ -974,6 +969,50 @@ ApplicationWindow {
                     text: "OK"
                     primary: true
                     onClicked: appDialog.accept()
+                }
+            }
+            MouseArea {
+                id: dialogResizeGrip
+                objectName: "dialogResizeGrip"
+                visible: appDialog.resizable
+                width: s(24)
+                height: s(24)
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                acceptedButtons: Qt.LeftButton
+                hoverEnabled: true
+                preventStealing: true
+                z: 10
+                cursorShape: Qt.SizeFDiagCursor
+                onContainsMouseChanged: resizeGripCanvas.requestPaint()
+                onPressed: function(mouse) {
+                    appDialog.beginDialogResize(
+                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    appDialog.updateDialogResize(
+                        dialogResizeGrip.mapToItem(Overlay.overlay, mouse.x, mouse.y))
+                }
+                Canvas {
+                    id: resizeGripCanvas
+                    anchors.fill: parent
+                    enabled: false
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.strokeStyle = dialogResizeGrip.containsMouse
+                                ? root.cAccent : root.cMuted
+                        ctx.lineWidth = Math.max(1, root.s(1))
+                        for (var i = 0; i < 3; ++i) {
+                            var offset = root.s(4) + i * root.s(3)
+                            ctx.beginPath()
+                            ctx.moveTo(width - offset, height - root.s(2))
+                            ctx.lineTo(width - root.s(2), height - offset)
+                            ctx.stroke()
+                        }
+                    }
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
                 }
             }
         }
