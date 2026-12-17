@@ -16,6 +16,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSaveFile>
+#include <QCoreApplication>
 #include <QStandardPaths>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -663,10 +664,15 @@ QString presetNameForId(const QString& presetId) {
 }
 
 QString aiConfigPath() {
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    // All app config files live directly under ~/.config/<organization>
+    // (for this app: ~/.config/CHMax/ai-agents.json).
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     if (dir.isEmpty())
-        dir = QDir::homePath() + QStringLiteral("/.config/chmax-editor");
-    return QDir(dir).filePath(QStringLiteral("ai-agents.json"));
+        dir = QDir::homePath() + QStringLiteral("/.config");
+    QString org = QCoreApplication::organizationName();
+    if (org.isEmpty()) org = QStringLiteral("CHMax");
+    const QDir orgDir = QDir(dir).filePath(org);
+    return orgDir.filePath(QStringLiteral("ai-agents.json"));
 }
 
 bool isValidAiBaseUrl(const QString& baseUrl) {

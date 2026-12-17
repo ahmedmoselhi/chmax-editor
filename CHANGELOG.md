@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.5 — 2026-12-18
+
+- Fix the AI settings config path: `ai-agents.json` is now stored directly
+  under `~/.config/CHMax/` (matching the other app config files) instead of
+  the nested `~/.config/CHMax/CHMax Editor/` directory.
+- Remove the stale duplicate `ai-agents.json` from the old nested path.
+
 ## 1.1.4 — 2026-12-17
 
 - Make every dialog resizable, including the translation preview, by
