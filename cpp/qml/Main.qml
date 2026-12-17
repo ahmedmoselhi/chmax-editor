@@ -41,6 +41,7 @@ ApplicationWindow {
         onTriggered: controller.saveWindowGeometry(root.x, root.y, root.width, root.height, root.windowMaximized)
     }
     ListModel { id: translateModel }
+    ListModel { id: aiAgentModel }
     onVisibilityChanged: if (_geomReady) saveGeomTimer.restart()
 
     // ── Theme tokens ──────────────────────────────────────────────────
@@ -2757,23 +2758,131 @@ ApplicationWindow {
         objectName: "aiSettingsDialog"
         title: "AI Translation Settings"
         standardButtons: Dialog.Ok | Dialog.Cancel
-        preferredWidth: 720
-        minDialogWidth: s(560)
-        property string baseUrl: ""
-        property string model: ""
-        property string apiKey: ""
-        property string testMessage: ""
-        property bool testOk: false
+        preferredWidth: 940
+        minDialogWidth: s(680)
+        minDialogHeight: s(420)
         property bool testing: false
-        onOpened: {
-            baseUrl = controller.aiBaseUrl
-            model = controller.aiModel
-            apiKey = controller.aiApiKey
-            testMessage = ""
-            testOk = false
-            testing = false
+        property string testingRequestId: ""
+        property var presets: []
+        property var presetLabels: []
+        property int presetIndex: 0
+        property int retryLimit: 2
+
+        function newAgentId() {
+            return "agent-" + Date.now() + "-" + Math.floor(Math.random() * 1000000000)
         }
-        onAccepted: controller.saveAiSettings(baseUrl, model, apiKey)
+        function loadAgents() {
+            aiAgentModel.clear()
+            var list = controller.aiAgents
+            for (var i = 0; i < list.length; ++i) {
+                var a = list[i]
+                aiAgentModel.append({
+                    "agentId": String(a.id || newAgentId()),
+                    "agentName": String(a.name || "AI Agent"),
+                    "presetId": String(a.preset || "custom"),
+                    "baseUrl": String(a.baseUrl || ""),
+                    "modelName": String(a.model || ""),
+                    "apiKey": String(a.apiKey || ""),
+                    "agentActive": a.enabled !== false,
+                    "testState": "",
+                    "testMessage": "",
+                    "testRequestId": ""
+                })
+            }
+        }
+        function serializeAgents() {
+            var out = []
+            for (var i = 0; i < aiAgentModel.count; ++i) {
+                var r = aiAgentModel.get(i)
+                out.push({
+                    "id": r.agentId,
+                    "name": r.agentName,
+                    "preset": r.presetId,
+                    "baseUrl": r.baseUrl,
+                    "model": r.modelName,
+                    "apiKey": r.apiKey,
+                    "enabled": r.agentActive
+                })
+            }
+            return out
+        }
+        function selectedPreset() {
+            if (presets.length === 0 || presetIndex < 0 || presetIndex >= presets.length) return null
+            return presets[presetIndex]
+        }
+        function presetHint() {
+            var p = selectedPreset()
+            if (!p) return ""
+            if (String(p.baseUrl).length === 0)
+                return "Adds a blank agent for any OpenAI-compatible /chat/completions service."
+            return p.baseUrl + " · " + p.model
+                  + (p.requiresKey ? " · API key required" : " · API key optional for local servers")
+        }
+        function addPresetAgent() {
+            var p = selectedPreset()
+            if (!p) return
+            aiAgentModel.append({
+                "agentId": newAgentId(),
+                "agentName": p.name,
+                "presetId": p.id,
+                "baseUrl": p.baseUrl,
+                "modelName": p.model,
+                "apiKey": "",
+                "agentActive": true,
+                "testState": "",
+                "testMessage": "",
+                "testRequestId": ""
+            })
+        }
+        function moveAgent(i, delta) {
+            var target = i + delta
+            if (i < 0 || target < 0 || target >= aiAgentModel.count) return
+            aiAgentModel.move(i, target, 1)
+        }
+        function removeAgent(i) {
+            if (i < 0 || i >= aiAgentModel.count) return
+            aiAgentModel.remove(i)
+        }
+        function testAgent(i) {
+            if (testing || i < 0 || i >= aiAgentModel.count) return
+            var r = aiAgentModel.get(i)
+            var requestId = r.agentId + "-" + Date.now()
+            aiAgentModel.setProperty(i, "testRequestId", requestId)
+            aiAgentModel.setProperty(i, "testState", "testing")
+            aiAgentModel.setProperty(i, "testMessage", "Testing…")
+            testing = true
+            testingRequestId = requestId
+            controller.testAiConnection(r.baseUrl, r.modelName, r.apiKey, requestId)
+        }
+        function handleTestFinished(ok, message, requestId) {
+            testing = false
+            testingRequestId = ""
+            for (var i = 0; i < aiAgentModel.count; ++i) {
+                var r = aiAgentModel.get(i)
+                if (r.testRequestId === requestId) {
+                    aiAgentModel.setProperty(i, "testState", ok ? "ok" : "error")
+                    aiAgentModel.setProperty(i, "testMessage", String(message || ""))
+                    break
+                }
+            }
+        }
+        onOpened: {
+            presets = controller.aiPresets()
+            var labels = []
+            for (var i = 0; i < presets.length; ++i)
+                labels.push(String(presets[i].label || presets[i].name))
+            presetLabels = labels
+            presetIndex = 0
+            retryLimit = controller.aiRetryLimit
+            testing = false
+            testingRequestId = ""
+            loadAgents()
+        }
+        onClosed: {
+            testing = false
+            testingRequestId = ""
+        }
+        onAccepted: controller.saveAiSettings(serializeAgents(), retryLimit)
         contentItem: ColumnLayout {
             spacing: s(10)
             Label {
@@ -2781,34 +2890,23 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: root.cMuted
                 font.pixelSize: s(11)
-                text: "Used by Translate Channel Names to Arabic. Enter any OpenAI-compatible chat-completions service: OpenAI, DeepSeek, OpenRouter, Groq, Ollama or LM Studio. The API key is stored in local application settings."
+                text: "Add one or more AI agents. Active agents are tried from top to bottom: when one hits its rate or free-tier limit, the next active agent takes over. API keys are stored in the local JSON file " + controller.aiConfigFilePath() + "."
             }
-            GridLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                columns: 2
-                columnSpacing: s(12)
-                rowSpacing: s(10)
-                Label { text: "Base URL"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField {
+                spacing: s(8)
+                Label { text: "Add agent"; color: root.cMuted; font.pixelSize: s(11) }
+                AppCombo {
+                    id: presetCombo
                     Layout.fillWidth: true
-                    text: aiSettingsDialog.baseUrl
-                    placeholderText: "https://api.openai.com/v1"
-                    onTextEdited: aiSettingsDialog.baseUrl = text
+                    model: aiSettingsDialog.presetLabels
+                    currentIndex: aiSettingsDialog.presetIndex
+                    onActivated: aiSettingsDialog.presetIndex = currentIndex
                 }
-                Label { text: "Model"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField {
-                    Layout.fillWidth: true
-                    text: aiSettingsDialog.model
-                    placeholderText: "gpt-4o-mini"
-                    onTextEdited: aiSettingsDialog.model = text
-                }
-                Label { text: "API key"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField {
-                    Layout.fillWidth: true
-                    text: aiSettingsDialog.apiKey
-                    echoMode: TextInput.Password
-                    placeholderText: "Leave empty for local servers without authentication"
-                    onTextEdited: aiSettingsDialog.apiKey = text
+                GhostButton {
+                    text: "Add"
+                    icon: "add"
+                    onClicked: aiSettingsDialog.addPresetAgent()
                 }
             }
             Label {
@@ -2816,31 +2914,178 @@ ApplicationWindow {
                 wrapMode: Text.Wrap
                 color: root.cMuted
                 font.pixelSize: s(10)
-                text: "Examples — OpenAI: https://api.openai.com/v1 · gpt-4o-mini\nDeepSeek: https://api.deepseek.com/v1 · deepseek-chat\nOllama: http://localhost:11434/v1 · your installed model"
+                text: aiSettingsDialog.presetHint()
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: s(10)
-                GhostButton {
-                    text: aiSettingsDialog.testing ? "Testing…" : "Test connection"
-                    enabled: !aiSettingsDialog.testing
-                    onClicked: {
-                        aiSettingsDialog.testing = true
-                        aiSettingsDialog.testOk = false
-                        aiSettingsDialog.testMessage = "Testing connection…"
-                        controller.testAiConnection(aiSettingsDialog.baseUrl,
-                                                    aiSettingsDialog.model,
-                                                    aiSettingsDialog.apiKey)
-                    }
-                }
+                spacing: s(8)
+                Label { text: "Retry limit"; color: root.cText; font.pixelSize: s(11) }
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    visible: text.length > 0
-                    text: aiSettingsDialog.testMessage
-                    color: aiSettingsDialog.testing ? root.cMuted
-                         : aiSettingsDialog.testOk ? root.cGood : root.cDanger
-                    font.pixelSize: s(11)
+                    color: root.cMuted
+                    font.pixelSize: s(10)
+                    text: "Retries per request on the current agent before switching to the next active agent (0 switches immediately)."
+                }
+                GhostButton {
+                    text: "−"
+                    enabled: aiSettingsDialog.retryLimit > 0
+                    onClicked: aiSettingsDialog.retryLimit = Math.max(0, aiSettingsDialog.retryLimit - 1)
+                }
+                Label {
+                    Layout.preferredWidth: s(20)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: aiSettingsDialog.retryLimit
+                    color: root.cText
+                    font.pixelSize: s(12)
+                    font.bold: true
+                }
+                GhostButton {
+                    text: "+"
+                    enabled: aiSettingsDialog.retryLimit < 10
+                    onClicked: aiSettingsDialog.retryLimit = Math.min(10, aiSettingsDialog.retryLimit + 1)
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: aiAgentModel.count === 0
+                wrapMode: Text.Wrap
+                color: root.cWarn
+                font.pixelSize: s(11)
+                text: "No agents configured. Choose a provider above and click Add."
+            }
+            ListView {
+                id: aiAgentList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: s(80)
+                implicitHeight: s(330)
+                clip: true
+                spacing: s(6)
+                model: aiAgentModel
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                delegate: Rectangle {
+                    width: aiAgentList.width - s(10)
+                    height: agentCard.implicitHeight + s(20)
+                    radius: s(10)
+                    color: root.a(root.cPanelAlt, 0.55)
+                    border.width: 1
+                    border.color: root.cBorderSoft
+                    ColumnLayout {
+                        id: agentCard
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: s(10)
+                        spacing: s(6)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: s(5)
+                            Label {
+                                text: "#" + (index + 1)
+                                color: root.cDim
+                                font.pixelSize: s(10)
+                                font.bold: true
+                            }
+                            CheckBox {
+                                text: "Active"
+                                checked: agentActive
+                                onToggled: aiAgentModel.setProperty(index, "agentActive", checked)
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: agentName + (String(modelName).length > 0 ? " · " + modelName : "")
+                                color: root.cText
+                                font.pixelSize: s(11)
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                            Label {
+                                visible: String(baseUrl).trim().length === 0
+                                        || String(modelName).trim().length === 0
+                                text: "Needs Base URL and model"
+                                color: root.cWarn
+                                font.pixelSize: s(10)
+                            }
+                            Label {
+                                visible: String(testMessage).length > 0
+                                Layout.maximumWidth: s(220)
+                                text: testMessage
+                                color: testState === "ok" ? root.cGood
+                                     : testState === "error" ? root.cDanger : root.cMuted
+                                font.pixelSize: s(10)
+                                elide: Text.ElideRight
+                                HoverHandler { id: agentTestHover }
+                                ToolTip.visible: agentTestHover.hovered && String(testMessage).length > 0
+                                ToolTip.text: testMessage
+                                ToolTip.delay: 400
+                            }
+                            SmallButton {
+                                icon: "validate"
+                                tip: aiSettingsDialog.testing ? "Testing connection…" : "Test connection"
+                                enabled: !aiSettingsDialog.testing
+                                onClicked: aiSettingsDialog.testAgent(index)
+                            }
+                            SmallButton {
+                                icon: "move-up"
+                                tip: "Move up (higher priority)"
+                                enabled: index > 0
+                                onClicked: aiSettingsDialog.moveAgent(index, -1)
+                            }
+                            SmallButton {
+                                icon: "move-down"
+                                tip: "Move down (lower priority)"
+                                enabled: index < aiAgentModel.count - 1
+                                onClicked: aiSettingsDialog.moveAgent(index, 1)
+                            }
+                            SmallButton {
+                                icon: "delete"
+                                tip: "Remove agent"
+                                onClicked: aiSettingsDialog.removeAgent(index)
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: s(8)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: s(300)
+                                spacing: s(3)
+                                Label { text: "Base URL"; color: root.cDim; font.pixelSize: s(9) }
+                                AppField {
+                                    Layout.fillWidth: true
+                                    text: baseUrl
+                                    placeholderText: "https://api.openai.com/v1"
+                                    onTextEdited: aiAgentModel.setProperty(index, "baseUrl", text)
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: s(180)
+                                spacing: s(3)
+                                Label { text: "Model"; color: root.cDim; font.pixelSize: s(9) }
+                                AppField {
+                                    Layout.fillWidth: true
+                                    text: modelName
+                                    placeholderText: "gpt-4o-mini"
+                                    onTextEdited: aiAgentModel.setProperty(index, "modelName", text)
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: s(190)
+                                spacing: s(3)
+                                Label { text: "API key"; color: root.cDim; font.pixelSize: s(9) }
+                                AppField {
+                                    Layout.fillWidth: true
+                                    text: apiKey
+                                    echoMode: TextInput.Password
+                                    placeholderText: "Leave empty for local servers"
+                                    onTextEdited: aiAgentModel.setProperty(index, "apiKey", text)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2864,6 +3109,8 @@ ApplicationWindow {
         property bool hasResults: false
         property int includedCount: 0
         property var nameStats: ({total: 0, channels: 0, unique: 0})
+        property var activeAgents: []
+        property int retryLimit: controller.aiRetryLimit
 
         function resetState() {
             running = false
@@ -2875,9 +3122,26 @@ ApplicationWindow {
             includedCount = 0
             translateModel.clear()
             refreshStats()
+            refreshAgents()
         }
         function refreshStats() {
             nameStats = controller.nameTranslationStats()
+        }
+        function refreshAgents() {
+            activeAgents = controller.activeAiAgents()
+            retryLimit = controller.aiRetryLimit
+        }
+        function activeAgentText() {
+            if (activeAgents.length === 0)
+                return "Open Settings to add or enable at least one AI agent with a valid Base URL and model."
+            var lines = []
+            for (var i = 0; i < activeAgents.length; ++i) {
+                var a = activeAgents[i]
+                var line = (i + 1) + ". " + String(a.label || a.name || "AI Agent")
+                if (a.hasKey !== true) line += " (no API key)"
+                lines.push(line)
+            }
+            return lines.join("\n")
         }
         function updateIncludedCount() {
             var count = 0
@@ -2934,20 +3198,40 @@ ApplicationWindow {
                     wrapMode: Text.Wrap
                     color: root.cMuted
                     font.pixelSize: s(11)
-                    text: "Uses your configured OpenAI-compatible AI service to translate English/Latin channel names into Arabic. Names that already contain Arabic are skipped. You can review and edit every translation before applying."
+                    text: "Translates English/Latin channel names into Arabic. Names that already contain Arabic are skipped. Active AI agents are used in order; if one hits its rate or free-tier limit, the next active agent takes over. You can review and edit every translation before applying."
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: s(8)
-                    Label {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        color: root.cText
-                        font.pixelSize: s(11)
-                        text: "Service: "
-                              + (controller.aiBaseUrl.length > 0 ? controller.aiBaseUrl : "(not configured)")
-                              + " · " + (controller.aiModel.length > 0 ? controller.aiModel : "(no model)")
-                              + (controller.aiApiKey.length > 0 ? "" : " · no API key")
+                        spacing: s(3)
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: translateDialog.activeAgents.length > 0 ? root.cText : root.cWarn
+                            font.pixelSize: s(11)
+                            font.bold: true
+                            text: translateDialog.activeAgents.length > 0
+                                  ? "Active AI agents (tried top to bottom):"
+                                  : "No active AI agents configured."
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: translateDialog.activeAgents.length > 0 ? root.cMuted : root.cWarn
+                            font.pixelSize: s(11)
+                            text: translateDialog.activeAgentText()
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: translateDialog.activeAgents.length > 0
+                            wrapMode: Text.Wrap
+                            color: root.cDim
+                            font.pixelSize: s(10)
+                            text: "Retry limit: " + translateDialog.retryLimit
+                                  + " per request before switching to the next agent."
+                        }
                     }
                     GhostButton {
                         text: "Settings…"
@@ -2960,12 +3244,15 @@ ApplicationWindow {
                     wrapMode: Text.Wrap
                     font.pixelSize: s(11)
                     color: (translateDialog.nameStats.unique > 0
-                            && controller.aiBaseUrl.length > 0
-                            && controller.aiModel.length > 0) ? root.cMuted : root.cWarn
+                            && translateDialog.activeAgents.length > 0) ? root.cMuted : root.cWarn
                     text: {
                         if (translateDialog.nameStats.total === 0) return "Load a channel list first."
                         if (translateDialog.nameStats.unique === 0)
                             return "No English/Latin channel names were found to translate."
+                        if (translateDialog.activeAgents.length === 0)
+                            return translateDialog.nameStats.channels + " channels with Latin names ("
+                                   + translateDialog.nameStats.unique
+                                   + " unique names) are ready, but no active AI agent is configured."
                         return translateDialog.nameStats.channels + " channels with Latin names ("
                                + translateDialog.nameStats.unique
                                + " unique names) will be sent for translation."
@@ -3124,8 +3411,7 @@ ApplicationWindow {
                     text: "Start translation"
                     primary: true
                     enabled: translateDialog.nameStats.unique > 0
-                             && controller.aiBaseUrl.length > 0
-                             && controller.aiModel.length > 0
+                             && translateDialog.activeAgents.length > 0
                     opacity: enabled ? 1.0 : 0.5
                     onClicked: {
                         translateDialog.errorText = ""
@@ -4117,10 +4403,11 @@ ApplicationWindow {
                     translateDialog.errorText = "The AI service returned no translations."
             }
         }
-        function onAiTestFinished(ok, message) {
-            aiSettingsDialog.testing = false
-            aiSettingsDialog.testOk = ok
-            aiSettingsDialog.testMessage = String(message || "")
+        function onAiSettingsChanged() {
+            translateDialog.refreshAgents()
+        }
+        function onAiTestFinished(ok, message, requestId) {
+            aiSettingsDialog.handleTestFinished(ok, message, requestId)
         }
         function onDarkChanged() { }
     }

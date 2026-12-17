@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 — 2026-12-17
+
+- Refactor AI translation settings for multiple AI agents per session. Agents
+  have their own base URL, model, API key and active toggle, and are stored
+  with their API keys (mode 0600) in a local `ai-agents.json` file; legacy
+  single-agent settings are migrated automatically.
+- Add a provider preset dropdown with OpenAI, DeepSeek, Google Gemini, Groq,
+  OpenRouter, Mistral AI, Anthropic Claude, xAI Grok, Together AI, Cerebras,
+  Ollama, LM Studio and a custom OpenAI-compatible option.
+- Try active agents in order during translation, switching to the next one
+  when an agent hits its rate/free-tier limit or fails. Add a configurable
+  retry limit per request and up/down ordering controls in the GUI. Both the
+  settings dialog and the translation dialog show the active agent order.
+
 ## 1.0.1 — 2026-12-17
 
 - Add AI translation of English/Latin channel names to Arabic using any

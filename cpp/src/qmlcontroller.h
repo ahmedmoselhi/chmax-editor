@@ -48,12 +48,21 @@ class QmlController : public QObject {
     Q_PROPERTY(double inspectorHeight READ inspectorHeight WRITE setInspectorHeight NOTIFY layoutChanged)
     Q_PROPERTY(double inspectorWidth READ inspectorWidth WRITE setInspectorWidth NOTIFY layoutChanged)
     Q_PROPERTY(double summaryHeight READ summaryHeight WRITE setSummaryHeight NOTIFY layoutChanged)
-    Q_PROPERTY(QString aiBaseUrl READ aiBaseUrl NOTIFY aiSettingsChanged)
-    Q_PROPERTY(QString aiModel READ aiModel NOTIFY aiSettingsChanged)
-    Q_PROPERTY(QString aiApiKey READ aiApiKey NOTIFY aiSettingsChanged)
+    Q_PROPERTY(QVariantList aiAgents READ aiAgents NOTIFY aiSettingsChanged)
+    Q_PROPERTY(int aiRetryLimit READ aiRetryLimit NOTIFY aiSettingsChanged)
 
 public:
     explicit QmlController(QObject* parent = nullptr);
+
+    struct AiAgent {
+        QString id;
+        QString name;
+        QString preset;
+        QString baseUrl;
+        QString model;
+        QString apiKey;
+        bool enabled = true;
+    };
 
     struct DocState {
         std::shared_ptr<ChlDocument> doc;
@@ -100,9 +109,8 @@ public:
     double inspectorHeight() const { return m_inspectorHeight; }
     double inspectorWidth() const { return m_inspectorWidth; }
     double summaryHeight() const { return m_summaryHeight; }
-    QString aiBaseUrl() const { return m_aiBaseUrl; }
-    QString aiModel() const { return m_aiModel; }
-    QString aiApiKey() const { return m_aiApiKey; }
+    QVariantList aiAgents() const;
+    int aiRetryLimit() const { return m_aiRetryLimit; }
 
     Q_INVOKABLE bool openFile(const QString& path);
     Q_INVOKABLE bool saveFile(const QString& path = QString());
@@ -171,10 +179,12 @@ Q_INVOKABLE QVariantList columnLabels();
     Q_INVOKABLE void moveSatellite(int satIndex, int delta);
     Q_INVOKABLE void sortSatellites(const QString& mode);
     Q_INVOKABLE void sortChannels(const QString& mode);
-    Q_INVOKABLE void saveAiSettings(const QString& baseUrl, const QString& model,
-                                    const QString& apiKey);
+    Q_INVOKABLE QVariantList aiPresets() const;
+    Q_INVOKABLE QVariantList activeAiAgents() const;
+    Q_INVOKABLE QString aiConfigFilePath() const;
+    Q_INVOKABLE bool saveAiSettings(const QVariantList& agents, int retryLimit);
     Q_INVOKABLE void testAiConnection(const QString& baseUrl, const QString& model,
-                                      const QString& apiKey);
+                                      const QString& apiKey, const QString& requestId);
     Q_INVOKABLE QVariantMap nameTranslationStats();
     Q_INVOKABLE void startNameTranslation();
     Q_INVOKABLE void cancelNameTranslation();
@@ -186,7 +196,7 @@ signals:
     void lyngsatProgress(int done, int total, const QString& message);
     void lyngsatFinished(const QVariantMap& result);
     void aiSettingsChanged();
-    void aiTestFinished(bool ok, const QString& message);
+    void aiTestFinished(bool ok, const QString& message, const QString& requestId);
     void translationProgress(int done, int total, const QString& message);
     void translationFinished(const QVariantList& rows, const QString& error);
     void modeChanged();
@@ -230,6 +240,9 @@ private:
     void sendTranslationBatch();
     void onTranslationReply(QNetworkReply* reply);
     void finishTranslation(const QString& error);
+    void handleTranslationFailure(const QString& error, bool retryable);
+    void loadAiConfig();
+    bool saveAiConfig() const;
 
     QVector<DocState> m_tabs;
     int m_activeTab = -1;
@@ -258,11 +271,14 @@ private:
     int m_lyngsatNoMatch = 0;
     int m_lyngsatDownloadFailed = 0;
     int m_lyngsatPageFailures = 0;
-    QString m_aiBaseUrl = QStringLiteral("https://api.openai.com/v1");
-    QString m_aiModel = QStringLiteral("gpt-4o-mini");
-    QString m_aiApiKey;
+    QVector<AiAgent> m_aiAgents;
+    int m_aiRetryLimit = 2;
     QNetworkReply* m_aiTestReply = nullptr;
     QNetworkReply* m_translateReply = nullptr;
+    QVector<AiAgent> m_translateAgents;
+    int m_translateAgentIndex = 0;
+    int m_translateRetryCount = 0;
+    QTimer m_translateRetryTimer;
     bool m_translateRunning = false;
     bool m_translateCancelled = false;
     std::shared_ptr<ChlDocument> m_translateDoc;

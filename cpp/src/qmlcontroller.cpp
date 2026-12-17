@@ -16,6 +16,12 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSaveFile>
+#include <QStandardPaths>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QUuid>
 #include <QTimer>
 #include <algorithm>
 
@@ -597,6 +603,79 @@ bool parseNameTranslations(const QString& content, int expectedCount,
     return true;
 }
 
+struct AiPresetDef {
+    const char* id;
+    const char* name;
+    const char* baseUrl;
+    const char* model;
+    bool requiresKey;
+};
+
+const QVector<AiPresetDef>& aiPresetDefs() {
+    static const QVector<AiPresetDef> presets = {
+        {"openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", true},
+        {"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", true},
+        {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", true},
+        {"groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", true},
+        {"openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", true},
+        {"mistral", "Mistral AI", "https://api.mistral.ai/v1", "mistral-small-latest", true},
+        {"anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "claude-3-5-haiku-latest", true},
+        {"xai", "xAI Grok", "https://api.x.ai/v1", "grok-3-mini", true},
+        {"together", "Together AI", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo", true},
+        {"cerebras", "Cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", true},
+        {"ollama", "Ollama (local)", "http://localhost:11434/v1", "llama3.2", false},
+        {"lmstudio", "LM Studio (local)", "http://localhost:1234/v1", "local-model", false},
+        {"custom", "Custom", "", "", true},
+    };
+    return presets;
+}
+
+QString presetNameForId(const QString& presetId) {
+    for (const AiPresetDef& p : aiPresetDefs()) {
+        if (presetId == QLatin1String(p.id)) return QString::fromUtf8(p.name);
+    }
+    return QString();
+}
+
+QString aiConfigPath() {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    if (dir.isEmpty())
+        dir = QDir::homePath() + QStringLiteral("/.config/chmax-editor");
+    return QDir(dir).filePath(QStringLiteral("ai-agents.json"));
+}
+
+bool isValidAiBaseUrl(const QString& baseUrl) {
+    const QUrl endpoint = chatEndpoint(baseUrl);
+    return endpoint.isValid() && !endpoint.scheme().isEmpty();
+}
+
+bool isAiAgentReady(const QmlController::AiAgent& agent) {
+    return agent.enabled && isValidAiBaseUrl(agent.baseUrl)
+        && !agent.model.trimmed().isEmpty();
+}
+
+QString aiAgentLabel(const QmlController::AiAgent& agent) {
+    QString name = agent.name.trimmed();
+    if (name.isEmpty()) name = presetNameForId(agent.preset);
+    if (name.isEmpty()) name = QStringLiteral("AI Agent");
+    const QString model = agent.model.trimmed();
+    return model.isEmpty() ? name : name + QStringLiteral(" · ") + model;
+}
+
+QVariantMap aiAgentToMap(const QmlController::AiAgent& agent, bool includeKey) {
+    QVariantMap map;
+    map[QStringLiteral("id")] = agent.id;
+    map[QStringLiteral("name")] = agent.name;
+    map[QStringLiteral("preset")] = agent.preset;
+    map[QStringLiteral("baseUrl")] = agent.baseUrl;
+    map[QStringLiteral("model")] = agent.model;
+    map[QStringLiteral("enabled")] = agent.enabled;
+    map[QStringLiteral("hasKey")] = !agent.apiKey.trimmed().isEmpty();
+    map[QStringLiteral("label")] = aiAgentLabel(agent);
+    if (includeKey) map[QStringLiteral("apiKey")] = agent.apiKey;
+    return map;
+}
+
 QmlController::DocState makeEmptyState() {
     QmlController::DocState state;
     state.doc = ChlDocument::empty();
@@ -629,14 +708,14 @@ QmlController::QmlController(QObject* parent) : QObject(parent) {
     // install has no default folder and is asked once on first launch.
     m_piconFolderConfigured = s.value(QStringLiteral("picons/configured"), false).toBool()
         || !m_piconFolder.isEmpty();
-    m_aiBaseUrl = s.value(QStringLiteral("ai/baseUrl"),
-                          QStringLiteral("https://api.openai.com/v1")).toString();
-    m_aiModel = s.value(QStringLiteral("ai/model"), QStringLiteral("gpt-4o-mini")).toString();
-    m_aiApiKey = s.value(QStringLiteral("ai/apiKey")).toString();
+    loadAiConfig();
     rebuildPiconIndex();
 
     m_settingsSaveTimer.setSingleShot(true);
     connect(&m_settingsSaveTimer, &QTimer::timeout, this, [this] { saveSettings(); });
+
+    m_translateRetryTimer.setSingleShot(true);
+    connect(&m_translateRetryTimer, &QTimer::timeout, this, [this] { sendTranslationBatch(); });
 
     newFile();
 }
@@ -1502,9 +1581,10 @@ void QmlController::saveSettings() const {
     s.setValue(QStringLiteral("layout/summaryHeight"), m_summaryHeight);
     s.setValue(QStringLiteral("picons/folder"), m_piconFolder);
     s.setValue(QStringLiteral("picons/configured"), m_piconFolderConfigured);
-    s.setValue(QStringLiteral("ai/baseUrl"), m_aiBaseUrl);
-    s.setValue(QStringLiteral("ai/model"), m_aiModel);
-    s.setValue(QStringLiteral("ai/apiKey"), m_aiApiKey);
+    // AI agents and API keys are stored in the AI agents JSON file instead.
+    s.remove(QStringLiteral("ai/baseUrl"));
+    s.remove(QStringLiteral("ai/model"));
+    s.remove(QStringLiteral("ai/apiKey"));
 }
 
 void QmlController::setDark(bool dark) {
@@ -2329,22 +2409,175 @@ void QmlController::sortChannels(const QString& mode) {
 
 // Signals needed
 
-// ── AI name translation ───────────────────────────────────────────────
-void QmlController::saveAiSettings(const QString& baseUrl, const QString& model,
-                                   const QString& apiKey) {
-    const QString nextBase = baseUrl.trimmed();
-    const QString nextModel = model.trimmed();
-    const QString nextKey = apiKey.trimmed();
-    if (nextBase == m_aiBaseUrl && nextModel == m_aiModel && nextKey == m_aiApiKey) return;
-    m_aiBaseUrl = nextBase;
-    m_aiModel = nextModel;
-    m_aiApiKey = nextKey;
-    saveSettings();
+// ── AI translation ──────────────────────────────────────────────────
+QVariantList QmlController::aiPresets() const {
+    QVariantList out;
+    for (const AiPresetDef& p : aiPresetDefs()) {
+        const QString name = QString::fromUtf8(p.name);
+        const QString baseUrl = QString::fromUtf8(p.baseUrl);
+        const QString model = QString::fromUtf8(p.model);
+        QVariantMap map;
+        map[QStringLiteral("id")] = QString::fromLatin1(p.id);
+        map[QStringLiteral("name")] = name;
+        map[QStringLiteral("baseUrl")] = baseUrl;
+        map[QStringLiteral("model")] = model;
+        map[QStringLiteral("requiresKey")] = p.requiresKey;
+        if (p.id == QLatin1String("custom"))
+            map[QStringLiteral("label")] = QStringLiteral("Custom — any OpenAI-compatible service");
+        else
+            map[QStringLiteral("label")] = name + QStringLiteral(" — ") + model;
+        out.append(map);
+    }
+    return out;
+}
+
+QVariantList QmlController::aiAgents() const {
+    QVariantList out;
+    for (const AiAgent& agent : m_aiAgents)
+        out.append(aiAgentToMap(agent, true));
+    return out;
+}
+
+QVariantList QmlController::activeAiAgents() const {
+    QVariantList out;
+    for (const AiAgent& agent : m_aiAgents) {
+        if (!isAiAgentReady(agent)) continue;
+        out.append(aiAgentToMap(agent, false));
+    }
+    return out;
+}
+
+QString QmlController::aiConfigFilePath() const {
+    return aiConfigPath();
+}
+
+void QmlController::loadAiConfig() {
+    const QString path = aiConfigPath();
+    bool loaded = false;
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly)) {
+        const QByteArray data = file.readAll();
+        file.close();
+        QJsonParseError parseError{};
+        const QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
+        if (parseError.error == QJsonParseError::NoError && doc.isObject()) {
+            const QJsonObject root = doc.object();
+            m_aiRetryLimit = qBound(0, root.value(QStringLiteral("retryLimit")).toInt(2), 10);
+            m_aiAgents.clear();
+            const QJsonArray array = root.value(QStringLiteral("agents")).toArray();
+            for (const QJsonValue& value : array) {
+                const QJsonObject object = value.toObject();
+                AiAgent agent;
+                agent.id = object.value(QStringLiteral("id")).toString().trimmed();
+                if (agent.id.isEmpty())
+                    agent.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                agent.name = object.value(QStringLiteral("name")).toString().trimmed();
+                agent.preset = object.value(QStringLiteral("preset")).toString().trimmed();
+                agent.baseUrl = object.value(QStringLiteral("baseUrl")).toString().trimmed();
+                agent.model = object.value(QStringLiteral("model")).toString().trimmed();
+                agent.apiKey = object.value(QStringLiteral("apiKey")).toString().trimmed();
+                agent.enabled = object.value(QStringLiteral("enabled")).toBool(true);
+                if (agent.name.isEmpty() && agent.preset.isEmpty()
+                    && agent.baseUrl.isEmpty() && agent.model.isEmpty()
+                    && agent.apiKey.isEmpty())
+                    continue;
+                m_aiAgents.append(agent);
+            }
+            loaded = true;
+        }
+    }
+    if (loaded) return;
+
+    // Migrate the single-agent QSettings values from 1.0.1 into the JSON file.
+    QSettings s(QStringLiteral("CHMax"), QStringLiteral("CHMaxEditor"));
+    const bool hasLegacy = s.contains(QStringLiteral("ai/baseUrl"))
+        || s.contains(QStringLiteral("ai/model"))
+        || s.contains(QStringLiteral("ai/apiKey"));
+    AiAgent agent;
+    agent.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    agent.name = QStringLiteral("OpenAI");
+    agent.preset = QStringLiteral("openai");
+    agent.baseUrl = s.value(QStringLiteral("ai/baseUrl"),
+                            QStringLiteral("https://api.openai.com/v1")).toString().trimmed();
+    agent.model = s.value(QStringLiteral("ai/model"),
+                          QStringLiteral("gpt-4o-mini")).toString().trimmed();
+    agent.apiKey = s.value(QStringLiteral("ai/apiKey")).toString().trimmed();
+    agent.enabled = true;
+    m_aiAgents.append(agent);
+    m_aiRetryLimit = 2;
+    if (hasLegacy) {
+        s.remove(QStringLiteral("ai/baseUrl"));
+        s.remove(QStringLiteral("ai/model"));
+        s.remove(QStringLiteral("ai/apiKey"));
+        s.sync();
+    }
+    saveAiConfig();
+}
+
+bool QmlController::saveAiConfig() const {
+    const QString path = aiConfigPath();
+    const QString dirPath = QFileInfo(path).absolutePath();
+    if (!QDir().mkpath(dirPath)) return false;
+    QJsonArray array;
+    for (const AiAgent& agent : m_aiAgents) {
+        QJsonObject object;
+        object[QStringLiteral("id")] = agent.id;
+        object[QStringLiteral("name")] = agent.name;
+        object[QStringLiteral("preset")] = agent.preset;
+        object[QStringLiteral("baseUrl")] = agent.baseUrl;
+        object[QStringLiteral("model")] = agent.model;
+        object[QStringLiteral("apiKey")] = agent.apiKey;
+        object[QStringLiteral("enabled")] = agent.enabled;
+        array.append(object);
+    }
+    QJsonObject root;
+    root[QStringLiteral("version")] = 1;
+    root[QStringLiteral("retryLimit")] = m_aiRetryLimit;
+    root[QStringLiteral("agents")] = array;
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!file.commit()) return false;
+#ifndef Q_OS_WIN
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+#endif
+    return true;
+}
+
+bool QmlController::saveAiSettings(const QVariantList& agents, int retryLimit) {
+    QVector<AiAgent> next;
+    next.reserve(agents.size());
+    QSet<QString> ids;
+    for (const QVariant& value : agents) {
+        const QVariantMap map = value.toMap();
+        AiAgent agent;
+        agent.id = map.value(QStringLiteral("id")).toString().trimmed();
+        if (agent.id.isEmpty() || ids.contains(agent.id))
+            agent.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        ids.insert(agent.id);
+        agent.name = map.value(QStringLiteral("name")).toString().trimmed();
+        agent.preset = map.value(QStringLiteral("preset")).toString().trimmed();
+        agent.baseUrl = map.value(QStringLiteral("baseUrl")).toString().trimmed();
+        agent.model = map.value(QStringLiteral("model")).toString().trimmed();
+        agent.apiKey = map.value(QStringLiteral("apiKey")).toString().trimmed();
+        agent.enabled = map.value(QStringLiteral("enabled"), true).toBool();
+        if (agent.name.isEmpty()) {
+            agent.name = presetNameForId(agent.preset);
+            if (agent.name.isEmpty()) agent.name = QStringLiteral("AI Agent");
+        }
+        next.append(agent);
+    }
+    m_aiAgents = next;
+    m_aiRetryLimit = qBound(0, retryLimit, 10);
+    const bool saved = saveAiConfig();
     emit aiSettingsChanged();
+    if (!saved)
+        emit errorOccurred(tr("Could not save AI settings to %1").arg(aiConfigPath()));
+    return saved;
 }
 
 void QmlController::testAiConnection(const QString& baseUrl, const QString& model,
-                                     const QString& apiKey) {
+                                     const QString& apiKey, const QString& requestId) {
     if (m_aiTestReply) {
         QNetworkReply* previous = m_aiTestReply;
         m_aiTestReply = nullptr;
@@ -2356,11 +2589,12 @@ void QmlController::testAiConnection(const QString& baseUrl, const QString& mode
     const QString trimmedModel = model.trimmed();
     if (!endpoint.isValid() || endpoint.scheme().isEmpty()) {
         emit aiTestFinished(false,
-            tr("Enter a valid base URL (for example https://api.openai.com/v1)."));
+            tr("Enter a valid base URL (for example https://api.openai.com/v1)."),
+            requestId);
         return;
     }
     if (trimmedModel.isEmpty()) {
-        emit aiTestFinished(false, tr("Enter a model name."));
+        emit aiTestFinished(false, tr("Enter a model name."), requestId);
         return;
     }
     if (!m_network) m_network = new QNetworkAccessManager(this);
@@ -2376,7 +2610,7 @@ void QmlController::testAiConnection(const QString& baseUrl, const QString& mode
         QStringLiteral("OK"));
     QNetworkReply* reply = m_network->post(request, body);
     m_aiTestReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, trimmedModel] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, trimmedModel, requestId] {
         if (reply != m_aiTestReply) { reply->deleteLater(); return; }
         m_aiTestReply = nullptr;
         const QByteArray payload = reply->readAll();
@@ -2388,13 +2622,13 @@ void QmlController::testAiConnection(const QString& baseUrl, const QString& mode
             const QString fallback = status > 0
                 ? tr("HTTP %1").arg(status)
                 : (netErrorText.isEmpty() ? tr("Network error") : netErrorText);
-            emit aiTestFinished(false, apiErrorMessage(payload, fallback));
+            emit aiTestFinished(false, apiErrorMessage(payload, fallback), requestId);
             return;
         }
         QString parseError;
         const QString content = chatCompletionContent(payload, &parseError);
         if (!parseError.isEmpty()) {
-            emit aiTestFinished(false, parseError);
+            emit aiTestFinished(false, parseError, requestId);
             return;
         }
         QString preview = content.trimmed();
@@ -2402,7 +2636,7 @@ void QmlController::testAiConnection(const QString& baseUrl, const QString& mode
         if (preview.size() > 40) preview = preview.left(40) + QStringLiteral("…");
         QString message = tr("Connected to %1").arg(trimmedModel);
         if (!preview.isEmpty()) message += tr(" — reply: %1").arg(preview);
-        emit aiTestFinished(true, message);
+        emit aiTestFinished(true, message, requestId);
     });
 }
 
@@ -2430,18 +2664,18 @@ QVariantMap QmlController::nameTranslationStats() {
 
 void QmlController::startNameTranslation() {
     if (m_translateRunning) return;
-    const QUrl endpoint = chatEndpoint(m_aiBaseUrl);
-    if (!endpoint.isValid() || endpoint.scheme().isEmpty()) {
-        emit translationFinished(QVariantList(),
-            tr("Configure a valid AI base URL first (for example https://api.openai.com/v1)."));
-        return;
+    m_translateAgents.clear();
+    for (const AiAgent& agent : m_aiAgents) {
+        if (isAiAgentReady(agent)) m_translateAgents.append(agent);
     }
-    if (m_aiModel.trimmed().isEmpty()) {
-        emit translationFinished(QVariantList(), tr("Configure an AI model name first."));
+    if (m_translateAgents.isEmpty()) {
+        emit translationFinished(QVariantList(),
+            tr("Enable at least one AI agent with a valid base URL and model in AI Translation Settings."));
         return;
     }
     const DocState* state = current();
     if (!state || !state->doc || state->doc->channels.isEmpty()) {
+        m_translateAgents.clear();
         emit translationFinished(QVariantList(),
             tr("Load a channel list with channels before translating names."));
         return;
@@ -2464,6 +2698,7 @@ void QmlController::startNameTranslation() {
     if (m_translateUniqueNames.isEmpty()) {
         m_translateDoc.reset();
         m_translateTargets.clear();
+        m_translateAgents.clear();
         emit translationFinished(QVariantList(),
             tr("No English/Latin channel names were found to translate."));
         return;
@@ -2471,18 +2706,24 @@ void QmlController::startNameTranslation() {
 
     m_translateRunning = true;
     m_translateCancelled = false;
+    m_translateRetryTimer.stop();
+    m_translateAgentIndex = 0;
+    m_translateRetryCount = 0;
     m_translateTranslations = QVector<QString>(m_translateUniqueNames.size());
     m_translateNextIndex = 0;
     m_translateDoneCount = 0;
     m_translateTotal = m_translateUniqueNames.size();
     emit translationProgress(0, m_translateTotal,
-                             tr("Translating %1 unique names to Arabic…").arg(m_translateTotal));
+        tr("Translating %1 unique names via %2…")
+            .arg(m_translateTotal)
+            .arg(aiAgentLabel(m_translateAgents.first())));
     sendTranslationBatch();
 }
 
 void QmlController::cancelNameTranslation() {
     if (!m_translateRunning) return;
     m_translateCancelled = true;
+    m_translateRetryTimer.stop();
     if (m_translateReply) {
         QNetworkReply* reply = m_translateReply;
         m_translateReply = nullptr;
@@ -2495,12 +2736,25 @@ void QmlController::cancelNameTranslation() {
 
 void QmlController::sendTranslationBatch() {
     if (!m_translateRunning) return;
+    m_translateRetryTimer.stop();
     if (m_translateNextIndex >= m_translateTotal) {
         finishTranslation(QString());
         return;
     }
+    if (m_translateAgentIndex < 0 || m_translateAgentIndex >= m_translateAgents.size()) {
+        finishTranslation(tr("No active AI agents are available."));
+        return;
+    }
+    if (m_translateReply) {
+        QNetworkReply* stale = m_translateReply;
+        m_translateReply = nullptr;
+        disconnect(stale, nullptr, this, nullptr);
+        stale->abort();
+        stale->deleteLater();
+    }
     if (!m_network) m_network = new QNetworkAccessManager(this);
 
+    const AiAgent agent = m_translateAgents.at(m_translateAgentIndex);
     const int end = qMin(m_translateTotal, m_translateNextIndex + kTranslationBatchSize);
     QString namesJson = QStringLiteral("[");
     for (int i = m_translateNextIndex; i < end; ++i) {
@@ -2522,13 +2776,13 @@ void QmlController::sendTranslationBatch() {
         QStringLiteral("Translate these %1 channel names to Arabic. Return only a JSON array of %1 strings in the same order:\n")
             .arg(end - m_translateNextIndex) + namesJson;
 
-    QNetworkRequest request(chatEndpoint(m_aiBaseUrl));
+    QNetworkRequest request(chatEndpoint(agent.baseUrl));
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     request.setRawHeader("Accept", "application/json");
-    const QString key = m_aiApiKey.trimmed();
+    const QString key = agent.apiKey.trimmed();
     if (!key.isEmpty())
         request.setRawHeader("Authorization", QByteArray("Bearer ") + key.toUtf8());
-    const QByteArray body = chatRequestBody(m_aiModel.trimmed(), systemPrompt, userPrompt);
+    const QByteArray body = chatRequestBody(agent.model.trimmed(), systemPrompt, userPrompt);
     QNetworkReply* reply = m_network->post(request, body);
     m_translateReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -2549,38 +2803,80 @@ void QmlController::onTranslationReply(QNetworkReply* reply) {
         finishTranslation(tr("Translation cancelled."));
         return;
     }
+    if (m_translateAgentIndex < 0 || m_translateAgentIndex >= m_translateAgents.size()) {
+        finishTranslation(tr("No active AI agents are available."));
+        return;
+    }
     if (netError != QNetworkReply::NoError || status >= 400) {
         const QString fallback = status > 0
             ? tr("HTTP %1").arg(status)
             : (netErrorText.isEmpty() ? tr("Network error") : netErrorText);
-        finishTranslation(apiErrorMessage(payload, fallback));
+        const QString message = apiErrorMessage(payload, fallback);
+        bool retryable = true;
+        if (status >= 400 && status < 500
+            && status != 408 && status != 409 && status != 425 && status != 429)
+            retryable = false;
+        handleTranslationFailure(message, retryable);
         return;
     }
 
     QString error;
     const QString content = chatCompletionContent(payload, &error);
     if (!error.isEmpty()) {
-        finishTranslation(error);
+        handleTranslationFailure(error, true);
         return;
     }
     const int expected = qMin(m_translateTotal, m_translateNextIndex + kTranslationBatchSize)
         - m_translateNextIndex;
     QVector<QString> translations;
     if (!parseNameTranslations(content, expected, &translations, &error)) {
-        finishTranslation(error);
+        handleTranslationFailure(error, true);
         return;
     }
     for (int i = 0; i < translations.size(); ++i)
         m_translateTranslations[m_translateNextIndex + i] = translations.at(i);
     m_translateNextIndex += translations.size();
     m_translateDoneCount = m_translateNextIndex;
+    m_translateRetryCount = 0;
+    const QString label = aiAgentLabel(m_translateAgents.at(m_translateAgentIndex));
     emit translationProgress(m_translateDoneCount, m_translateTotal,
-                             tr("Translated %1 of %2 unique names…")
-                                 .arg(m_translateDoneCount).arg(m_translateTotal));
+        tr("Translated %1 of %2 unique names via %3…")
+            .arg(m_translateDoneCount).arg(m_translateTotal).arg(label));
+    sendTranslationBatch();
+}
+
+void QmlController::handleTranslationFailure(const QString& error, bool retryable) {
+    if (!m_translateRunning) return;
+    if (m_translateAgentIndex < 0 || m_translateAgentIndex >= m_translateAgents.size()) {
+        finishTranslation(error);
+        return;
+    }
+    const QString failedLabel = aiAgentLabel(m_translateAgents.at(m_translateAgentIndex));
+    if (retryable && m_translateRetryCount < m_aiRetryLimit) {
+        ++m_translateRetryCount;
+        emit translationProgress(m_translateDoneCount, m_translateTotal,
+            tr("%1 failed: %2 — retrying (%3/%4)…")
+                .arg(failedLabel).arg(error)
+                .arg(m_translateRetryCount).arg(m_aiRetryLimit));
+        m_translateRetryTimer.start(qMin(2000, 400 * m_translateRetryCount));
+        return;
+    }
+    ++m_translateAgentIndex;
+    m_translateRetryCount = 0;
+    if (m_translateAgentIndex >= m_translateAgents.size()) {
+        finishTranslation(tr("All active AI agents failed. %1: %2")
+                              .arg(failedLabel).arg(error));
+        return;
+    }
+    const QString nextLabel = aiAgentLabel(m_translateAgents.at(m_translateAgentIndex));
+    emit translationProgress(m_translateDoneCount, m_translateTotal,
+        tr("%1 failed: %2 — switching to %3…")
+            .arg(failedLabel).arg(error).arg(nextLabel));
     sendTranslationBatch();
 }
 
 void QmlController::finishTranslation(const QString& error) {
+    m_translateRetryTimer.stop();
     m_translateRunning = false;
     m_translateCancelled = false;
     if (m_translateReply) {
@@ -2599,6 +2895,9 @@ void QmlController::finishTranslation(const QString& error) {
         row[QStringLiteral("translation")] = m_translateTranslations.at(i);
         rows.append(row);
     }
+    m_translateAgents.clear();
+    m_translateAgentIndex = 0;
+    m_translateRetryCount = 0;
     if (rows.isEmpty() && !error.isEmpty()) {
         m_translateTargets.clear();
         m_translateDoc.reset();
