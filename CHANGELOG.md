@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.9 — 2026-12-18
+
+- Update preset model IDs to currently available free models:
+  Cerebras -> `gpt-oss-120b`, OpenRouter -> `google/gemma-4-31b-it:free`,
+  SambaNova -> `gpt-oss-120b`, NVIDIA NIM -> `google/gemma-3-4b-it`,
+  ModelScope -> `Qwen/Qwen3.8-Flash-Next`.
+
 ## 1.1.8 — 2026-12-18
 
 - Remove all paid provider presets (OpenAI, Anthropic, xAI, DeepSeek) from
