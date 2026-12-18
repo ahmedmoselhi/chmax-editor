@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.8 — 2026-12-18
+
+- Remove all paid provider presets (OpenAI, Anthropic, xAI, DeepSeek) from
+  the AI preset dropdown; only free-tier/free-credit presets remain.
+
 ## 1.1.7 — 2026-12-18
 
 - Update the Google Gemini preset model to `gemini-3.5-flash-lite`, the
