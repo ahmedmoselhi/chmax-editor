@@ -342,6 +342,35 @@ ApplicationWindow {
 
     // Help text for edit-dialog parameters, based on the CHMax technical
     // documentation: meaning, common values and what each value means.
+    // Parameters whose values are a fixed enumeration. The generic edit
+    // dialog renders these as a dropdown instead of a free-text field.
+    function editChoicesFor(key) {
+        var choices = {
+            "Pol": ["H", "V", "L", "R"],
+            "FEC": ["auto", "1/2", "2/3", "3/4", "5/6", "7/8", "8/9", "9/10"],
+            "Band": ["KU", "C", "Ka", "unknown"],
+            "msTp": ["0", "1", "2"],
+            "t2miPg": ["0", "1", "2"],
+            "TVType": ["TV", "Radio"],
+            "VideoType": ["MPEG1", "MPEG2", "H264", "H265"],
+            "Lock": ["0", "1"],
+            "Skip": ["0", "1"],
+            "Hide": ["0", "1"],
+            "CA": ["0", "1", "2", "8", "15", "64", "72", "512", "2058", "32768"],
+            "Service type": ["1", "2"]
+        }
+        return choices[key] || []
+    }
+
+    // Dropdown model for an edit key: the predefined values plus the current
+    // value when it is not one of them (so custom file values stay visible).
+    function editComboValues(key, current) {
+        var values = editChoicesFor(key).slice()
+        var text = String(current ?? "")
+        if (text.length > 0 && values.indexOf(text) === -1) values.unshift(text)
+        return values
+    }
+
     function fieldHelpFor(key) {
         var h = {
             "Ver": "File structure version.\nCommon value: 1",
@@ -881,25 +910,49 @@ ApplicationWindow {
             ItemDelegate {
                 id: comboItem
                 width: ListView.view ? ListView.view.width : combo.width
-                implicitHeight: s(32)
+                implicitHeight: s(34)
                 text: typeof modelData !== "undefined" && modelData !== null ? String(modelData) : ""
                 highlighted: combo.highlightedIndex === index
-                contentItem: Label {
-                    leftPadding: s(11); rightPadding: s(20)
-                    verticalAlignment: Text.AlignVCenter
-                    text: comboItem.text
-                    color: currentIndex === index ? root.cAccent : root.cText
-                    font.pixelSize: s(12)
-                    font.bold: currentIndex === index
-                    elide: Text.ElideRight
+                readonly property bool selected: currentIndex === index
+                contentItem: RowLayout {
+                    spacing: s(8)
+                    Label {
+                        Layout.fillWidth: true
+                        leftPadding: s(11); rightPadding: s(4)
+                        verticalAlignment: Text.AlignVCenter
+                        text: comboItem.text
+                        color: comboItem.selected ? root.cAccent : root.cText
+                        font.pixelSize: s(12)
+                        font.bold: comboItem.selected
+                        elide: Text.ElideRight
+                    }
+                    AppIcon {
+                        visible: comboItem.selected
+                        Layout.rightMargin: s(9)
+                        name: "check"
+                        tone: "accent"
+                        size: 13
+                    }
                 }
                 background: Rectangle {
                     radius: s(6)
                     color: comboItem.highlighted
-                           ? root.a(root.cAccent, currentIndex === index ? 0.32 : 0.20)
-                           : (currentIndex === index ? root.a(root.cAccent, 0.18) : "transparent")
-                    border.width: currentIndex === index ? 1 : 0
+                           ? root.a(root.cAccent, comboItem.selected ? 0.32 : 0.20)
+                           : (comboItem.selected ? root.a(root.cAccent, 0.18) : "transparent")
+                    border.width: comboItem.selected ? 1 : 0
                     border.color: root.a(root.cAccent, 0.38)
+                    Rectangle {
+                        visible: comboItem.selected
+                        width: s(3)
+                        radius: s(1.5)
+                        color: root.cAccent
+                        anchors.left: parent.left
+                        anchors.leftMargin: s(2)
+                        anchors.top: parent.top
+                        anchors.topMargin: s(6)
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: s(6)
+                    }
                 }
             }
         }
@@ -916,6 +969,7 @@ ApplicationWindow {
             contentItem: ListView {
                 id: comboPopupList
                 clip: true
+                spacing: s(1)
                 implicitHeight: Math.min(contentHeight, root.s(340))
                 model: combo.delegateModel
                 currentIndex: combo.highlightedIndex
@@ -3888,6 +3942,9 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: s(10)
                                 property string k: modelData
+                                property string currentValue: String((root.editObj || {})[k] ?? "")
+                                property var choices: root.editChoicesFor(k)
+                                property var comboValues: root.editComboValues(k, currentValue)
                                 Label { HoverHandler { id: paramHover1 }
                                     ToolTip.text: root.fieldHelpFor(k)
                                     ToolTip.visible: paramHover1.hovered && root.fieldHelpFor(k).length > 0
@@ -3900,12 +3957,27 @@ ApplicationWindow {
                                     elide: Text.ElideRight
                                 }
                                 AppField { HoverHandler { id: paramHover2 }
+                                    visible: choices.length === 0
                                     ToolTip.text: root.fieldHelpFor(k)
                                     ToolTip.visible: paramHover2.hovered && root.fieldHelpFor(k).length > 0
                                     ToolTip.delay: 400
                                     Layout.fillWidth: true
                                     text: String((root.editObj || {})[k] ?? "")
                                     onTextEdited: { var o = Object.assign({}, root.editObj); o[k] = text; root.editObj = o }
+                                }
+                                AppCombo { HoverHandler { id: paramHoverCombo }
+                                    visible: choices.length > 0
+                                    ToolTip.text: root.fieldHelpFor(k)
+                                    ToolTip.visible: paramHoverCombo.hovered && root.fieldHelpFor(k).length > 0
+                                    ToolTip.delay: 400
+                                    Layout.fillWidth: true
+                                    model: comboValues
+                                    currentIndex: comboValues.indexOf(currentValue)
+                                    onActivated: {
+                                        var o = Object.assign({}, root.editObj)
+                                        o[k] = currentText
+                                        root.editObj = o
+                                    }
                                 }
                             }
                         }
@@ -4015,7 +4087,13 @@ ApplicationWindow {
                 onActivated: tpDialog.pol = currentText
             }
             Label { HoverHandler { id: paramHover17 } ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover17.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400; text: "FEC"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { HoverHandler { id: paramHover18 } ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover18.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: tpDialog.fec; onTextEdited: tpDialog.fec = text }
+            AppCombo { HoverHandler { id: paramHover18 }
+                ToolTip.text: root.fieldHelpFor("FEC"); ToolTip.visible: paramHover18.hovered && root.fieldHelpFor("FEC").length > 0; ToolTip.delay: 400
+                Layout.fillWidth: true
+                model: root.editComboValues("FEC", tpDialog.fec)
+                currentIndex: model.indexOf(tpDialog.fec)
+                onActivated: tpDialog.fec = currentText
+            }
         }
         }
     }
@@ -4064,7 +4142,13 @@ ApplicationWindow {
             Label { HoverHandler { id: paramHover21 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover21.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; text: "Name"; color: root.cMuted; font.pixelSize: s(11) }
             AppField { HoverHandler { id: paramHover22 } ToolTip.text: root.fieldHelpFor("Name"); ToolTip.visible: paramHover22.hovered && root.fieldHelpFor("Name").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.name; onTextEdited: chDialog.name = text }
             Label { HoverHandler { id: paramHover23 } ToolTip.text: root.fieldHelpFor("Service type"); ToolTip.visible: paramHover23.hovered && root.fieldHelpFor("Service type").length > 0; ToolTip.delay: 400; text: "Service type"; color: root.cMuted; font.pixelSize: s(11) }
-            AppField { HoverHandler { id: paramHover24 } ToolTip.text: root.fieldHelpFor("Service type"); ToolTip.visible: paramHover24.hovered && root.fieldHelpFor("Service type").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.serviceType; onTextEdited: chDialog.serviceType = text }
+            AppCombo { HoverHandler { id: paramHover24 }
+                ToolTip.text: root.fieldHelpFor("Service type"); ToolTip.visible: paramHover24.hovered && root.fieldHelpFor("Service type").length > 0; ToolTip.delay: 400
+                Layout.fillWidth: true
+                model: root.editChoicesFor("Service type")
+                currentIndex: model.indexOf(chDialog.serviceType)
+                onActivated: chDialog.serviceType = currentText
+            }
             Label { HoverHandler { id: paramHover25 } ToolTip.text: root.fieldHelpFor("SID"); ToolTip.visible: paramHover25.hovered && root.fieldHelpFor("SID").length > 0; ToolTip.delay: 400; text: "SID"; color: root.cMuted; font.pixelSize: s(11) }
             AppField { HoverHandler { id: paramHover26 } ToolTip.text: root.fieldHelpFor("SID"); ToolTip.visible: paramHover26.hovered && root.fieldHelpFor("SID").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: chDialog.sid; onTextEdited: chDialog.sid = text }
             Label { HoverHandler { id: paramHover27 } ToolTip.text: root.fieldHelpFor("PmtPID"); ToolTip.visible: paramHover27.hovered && root.fieldHelpFor("PmtPID").length > 0; ToolTip.delay: 400; text: "PMT PID"; color: root.cMuted; font.pixelSize: s(11) }
@@ -4102,7 +4186,13 @@ ApplicationWindow {
                 Label { HoverHandler { id: paramHover29 } ToolTip.text: root.fieldHelpFor("plsNumber"); ToolTip.visible: paramHover29.hovered && root.fieldHelpFor("plsNumber").length > 0; ToolTip.delay: 400; text: "PLS number"; color: root.cMuted; font.pixelSize: s(11) }
                 AppField { HoverHandler { id: paramHover30 } ToolTip.text: root.fieldHelpFor("plsNumber"); ToolTip.visible: paramHover30.hovered && root.fieldHelpFor("plsNumber").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.pls; onTextEdited: msDialog.pls = text }
                 Label { HoverHandler { id: paramHover31 } ToolTip.text: root.fieldHelpFor("msTp"); ToolTip.visible: paramHover31.hovered && root.fieldHelpFor("msTp").length > 0; ToolTip.delay: 400; text: "MS TP"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { HoverHandler { id: paramHover32 } ToolTip.text: root.fieldHelpFor("msTp"); ToolTip.visible: paramHover32.hovered && root.fieldHelpFor("msTp").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.msTp; onTextEdited: msDialog.msTp = text }
+                AppCombo { HoverHandler { id: paramHover32 }
+                    ToolTip.text: root.fieldHelpFor("msTp"); ToolTip.visible: paramHover32.hovered && root.fieldHelpFor("msTp").length > 0; ToolTip.delay: 400
+                    Layout.fillWidth: true
+                    model: root.editChoicesFor("msTp")
+                    currentIndex: model.indexOf(msDialog.msTp)
+                    onActivated: msDialog.msTp = currentText
+                }
                 Label { HoverHandler { id: paramHover33 } ToolTip.text: root.fieldHelpFor("msIsid"); ToolTip.visible: paramHover33.hovered && root.fieldHelpFor("msIsid").length > 0; ToolTip.delay: 400; text: "MS ISID"; color: root.cMuted; font.pixelSize: s(11) }
                 AppField { HoverHandler { id: paramHover34 } ToolTip.text: root.fieldHelpFor("msIsid"); ToolTip.visible: paramHover34.hovered && root.fieldHelpFor("msIsid").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: msDialog.msIsid; onTextEdited: msDialog.msIsid = text }
                 Label { HoverHandler { id: paramHover35 } ToolTip.text: root.fieldHelpFor("tsnTp"); ToolTip.visible: paramHover35.hovered && root.fieldHelpFor("tsnTp").length > 0; ToolTip.delay: 400; text: "TSN TP"; color: root.cMuted; font.pixelSize: s(11) }
@@ -4166,7 +4256,14 @@ ApplicationWindow {
                 Label { HoverHandler { id: paramHover39 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover39.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; text: "Enable T2-MI"; color: root.cMuted; font.pixelSize: s(11) }
                 CheckBox { HoverHandler { id: paramHover40 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover40.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; checked: t2miDialog.enable; onToggled: t2miDialog.enable = checked }
                 Label { HoverHandler { id: paramHover41 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover41.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; text: "PG (program)"; color: root.cMuted; font.pixelSize: s(11) }
-                AppField { HoverHandler { id: paramHover42 } ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover42.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: t2miDialog.pg; enabled: t2miDialog.enable; onTextEdited: t2miDialog.pg = text }
+                AppCombo { HoverHandler { id: paramHover42 }
+                    ToolTip.text: root.fieldHelpFor("t2miPg"); ToolTip.visible: paramHover42.hovered && root.fieldHelpFor("t2miPg").length > 0; ToolTip.delay: 400
+                    Layout.fillWidth: true
+                    enabled: t2miDialog.enable
+                    model: root.editChoicesFor("t2miPg")
+                    currentIndex: model.indexOf(t2miDialog.pg)
+                    onActivated: t2miDialog.pg = currentText
+                }
                 Label { HoverHandler { id: paramHover43 } ToolTip.text: root.fieldHelpFor("t2miPlpId"); ToolTip.visible: paramHover43.hovered && root.fieldHelpFor("t2miPlpId").length > 0; ToolTip.delay: 400; text: "PLP"; color: root.cMuted; font.pixelSize: s(11) }
                 AppField { HoverHandler { id: paramHover44 } ToolTip.text: root.fieldHelpFor("t2miPlpId"); ToolTip.visible: paramHover44.hovered && root.fieldHelpFor("t2miPlpId").length > 0; ToolTip.delay: 400; Layout.fillWidth: true; text: t2miDialog.plp; enabled: t2miDialog.enable; onTextEdited: t2miDialog.plp = text }
                 Label { HoverHandler { id: paramHover45 } ToolTip.text: root.fieldHelpFor("t2miPayloadPid"); ToolTip.visible: paramHover45.hovered && root.fieldHelpFor("t2miPayloadPid").length > 0; ToolTip.delay: 400; text: "Payload PID"; color: root.cMuted; font.pixelSize: s(11) }

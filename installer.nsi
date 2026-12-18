@@ -2,7 +2,7 @@
 !ifdef VERSION
   !define APP_VERSION "${VERSION}"
 !else
-  !define APP_VERSION "1.1.9"
+  !define APP_VERSION "1.2.0"
 !endif
 
 Name "CHMax Editor ${APP_VERSION}"

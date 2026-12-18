@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 — 2026-12-18
+
+- Show predefined-value channel and transponder parameters as dropdowns
+  instead of free-text fields: Pol, FEC, Band, msTp, t2miPg, TVType,
+  VideoType, Lock, Skip, Hide, CA and Service type (e.g. msTp/t2miPg 0/1/2).
+- Decorate dropdown lists: selected item has accent text, bold weight,
+  tinted background, accent border/left bar and a check mark.
+- Use the same dropdown styling in the Multistream, T2-MI, Add Channel and
+  Add Transponder dialogs (msTp, t2miPg, FEC, Service type).
+
 ## 1.1.9 — 2026-12-18
 
 - Update preset model IDs to currently available free models:
