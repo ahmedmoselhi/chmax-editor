@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 — 2026-12-18
+
+- Fix edit-dialog dropdowns showing blank instead of the channel/transponder
+  values loaded from the .chl file (delegate property name collided with
+  ComboBox.currentValue, forcing currentIndex to -1).
+
 ## 1.2.0 — 2026-12-18
 
 - Show predefined-value channel and transponder parameters as dropdowns

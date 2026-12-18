@@ -3942,9 +3942,9 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: s(10)
                                 property string k: modelData
-                                property string currentValue: String((root.editObj || {})[k] ?? "")
+                                property string editValue: String((root.editObj || {})[k] ?? "")
                                 property var choices: root.editChoicesFor(k)
-                                property var comboValues: root.editComboValues(k, currentValue)
+                                property var comboValues: root.editComboValues(k, editValue)
                                 Label { HoverHandler { id: paramHover1 }
                                     ToolTip.text: root.fieldHelpFor(k)
                                     ToolTip.visible: paramHover1.hovered && root.fieldHelpFor(k).length > 0
@@ -3972,7 +3972,7 @@ ApplicationWindow {
                                     ToolTip.delay: 400
                                     Layout.fillWidth: true
                                     model: comboValues
-                                    currentIndex: comboValues.indexOf(currentValue)
+                                    currentIndex: Math.max(0, comboValues.indexOf(editValue))
                                     onActivated: {
                                         var o = Object.assign({}, root.editObj)
                                         o[k] = currentText
