@@ -10,7 +10,8 @@
 ## 1.1.6 — 2026-12-18
 
 - Update the DeepSeek preset model to `deepseek-flash`, which is available
-  on the current DeepSeek API, instead of the retired `deepseek-chat`.
+  on the current DeepSeek API, instead of the retired `deepseek-chat`, and
+  note that DeepSeek's official API has no free tier.
 - Update the Groq preset model to `openai/gpt-oss-120b`, which is currently
   available on Groq, instead of the nonexistent `llama-3.3-70b-versatile`.
 
